@@ -5,26 +5,19 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   type BeneficiaryOut,
   type TransactionOut,
+  cancelTransfer,
   getSessionToken,
   listBeneficiaries,
   listTransactions,
 } from "../api";
 import AppHeader from "../components/AppHeader";
 import Footer from "../components/Footer";
-
-function formatAmount(amount: number | null, currency: string | null): string {
-  if (amount === null) return "--";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: currency ?? "INR",
-    maximumFractionDigits: 2,
-  }).format(amount);
-}
+import { formatDateTime, formatMoney, statusLabel } from "../format";
 
 export default function Transactions() {
   const navigate = useNavigate();
   const location = useLocation();
-  const username = (location.state as { username?: string } | null)?.username ?? "genuine";
+  const username = (location.state as { username?: string } | null)?.username;
 
   const [transactions, setTransactions] = useState<TransactionOut[]>([]);
   const [beneficiaries, setBeneficiaries] = useState<BeneficiaryOut[]>([]);
@@ -58,10 +51,21 @@ export default function Transactions() {
     };
   }, [navigate]);
 
+  async function cancel(id: string) {
+    const token = getSessionToken();
+    if (!token) return;
+    const { status } = await cancelTransfer(token, id);
+    if (status !== 200) {
+      setError("This transfer can no longer be cancelled.");
+      return;
+    }
+    setTransactions((prev) => prev.map((t) => (t.transaction_id === id ? { ...t, status: "cancelled" } : t)));
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-background-custom">
       <AppHeader username={username} />
-      <div className="mx-auto mt-8 w-full max-w-md flex-1 px-4">
+      <div className="mx-auto mt-8 w-full max-w-2xl flex-1 px-4">
         <button
           type="button"
           className="mb-4 text-sm font-medium text-primary"
@@ -90,11 +94,27 @@ export default function Transactions() {
                         {txn.beneficiary_name ?? txn.masked_beneficiary_account ?? "--"}
                       </p>
                       <p className="mt-0.5 text-[10px] text-on-surface-variant">
-                        {txn.transfer_type} &middot; {txn.status} &middot; {txn.initiated_at ?? "--"}
+                        {txn.transfer_type} &middot; {statusLabel(txn.status)} &middot; {formatDateTime(txn.initiated_at)}
                       </p>
+                      {txn.status === "cooling" && txn.cooling_until && (
+                        <p className="mt-0.5 text-[10px] text-primary">
+                          Held until {formatDateTime(txn.cooling_until)}{" "}
+                          <button
+                            type="button"
+                            className="font-bold underline"
+                            onClick={() => void cancel(txn.transaction_id)}
+                          >
+                            Cancel
+                          </button>
+                        </p>
+                      )}
                     </div>
                   </div>
-                  <p className="text-sm font-bold text-secondary">{formatAmount(txn.amount, txn.currency)}</p>
+                  <p
+                    className={`text-sm font-bold ${txn.status === "allowed" ? "text-on-surface" : txn.status === "cooling" || txn.status === "pending" ? "text-slate-500" : "text-slate-400 line-through"}`}
+                  >
+                    {formatMoney(txn.amount, txn.currency)}
+                  </p>
                 </div>
               ))}
             </div>
@@ -118,7 +138,7 @@ export default function Transactions() {
                       {(b.name ?? "--").slice(0, 2).toUpperCase()}
                     </div>
                     <span className="text-sm text-on-surface">
-                      {b.name} ({b.masked_account_number})
+                      {b.name ?? b.masked_account_number}
                     </span>
                   </div>
                   <span className={`flex items-center gap-1 text-xs font-semibold ${b.is_verified ? "text-emerald-600" : "text-on-surface-variant"}`}>

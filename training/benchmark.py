@@ -1,4 +1,4 @@
-"""Unified benchmark harness (UPGRADE_PLAN Phase A2/A3).
+"""Unified benchmark harness.
 
 Evaluates all behavioral-biometrics and transaction-fraud model candidates
 head-to-head on shared holdouts, emits:
@@ -46,11 +46,11 @@ from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
     roc_curve,
-    precision_recall_curve,
 )
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
@@ -62,13 +62,13 @@ from training.datasets.txn import feature_frame as txn_feature_frame
 from training.train_isolation_forest import (
     BEHAVIOR_COLUMNS,
     CMU_COLUMNS,
-    HMOG_COLUMNS,
 )
 
 logger = logging.getLogger("cogniguard.benchmark")
 
 try:
     import lightgbm as lgb
+
     _HAS_LGB = True
 except ImportError:
     _HAS_LGB = False
@@ -76,6 +76,7 @@ except ImportError:
 
 try:
     from xgboost import XGBClassifier
+
     _HAS_XGB = True
 except ImportError:
     _HAS_XGB = False
@@ -83,6 +84,7 @@ except ImportError:
 
 try:
     import onnxruntime as ort
+
     _HAS_ORT = True
 except ImportError:
     _HAS_ORT = False
@@ -91,6 +93,7 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Shared metric helpers (exposed for testing)
 # ---------------------------------------------------------------------------
+
 
 def eer_from_scores(genuine: np.ndarray, impostor: np.ndarray) -> float:
     """Equal Error Rate: FAR == FRR crossing point, averaged.
@@ -103,8 +106,8 @@ def eer_from_scores(genuine: np.ndarray, impostor: np.ndarray) -> float:
     all_thresholds = np.unique(np.concatenate([genuine, impostor]))
     best_gap, best_rate = None, 1.0
     for t in all_thresholds:
-        far = float(np.mean(impostor < t))    # impostors below threshold → wrongly accepted
-        frr = float(np.mean(genuine >= t))    # genuine above threshold → wrongly rejected
+        far = float(np.mean(impostor < t))  # impostors below threshold → wrongly accepted
+        frr = float(np.mean(genuine >= t))  # genuine above threshold → wrongly rejected
         gap = abs(far - frr)
         if best_gap is None or gap < best_gap:
             best_gap, best_rate = gap, (far + frr) / 2.0
@@ -173,18 +176,24 @@ def binary_metrics_at_eer(
     threshold = _eer_threshold(genuine_scores, impostor_scores)
 
     # Pool for ROC/PR
-    y_true = np.concatenate([
-        np.zeros(len(genuine_scores)),
-        np.ones(len(impostor_scores)),
-    ])
+    y_true = np.concatenate(
+        [
+            np.zeros(len(genuine_scores)),
+            np.ones(len(impostor_scores)),
+        ]
+    )
     y_score = np.concatenate([genuine_scores, impostor_scores])
     y_pred = (y_score >= threshold).astype(int)
 
     roc_auc = float(roc_auc_score(y_true, y_score)) if len(np.unique(y_true)) > 1 else float("nan")
-    pr_auc = float(average_precision_score(y_true, y_score)) if len(np.unique(y_true)) > 1 else float("nan")
+    pr_auc = (
+        float(average_precision_score(y_true, y_score))
+        if len(np.unique(y_true)) > 1
+        else float("nan")
+    )
 
-    far = float(np.mean(impostor_scores < threshold))   # FP: impostor classified as genuine
-    frr = float(np.mean(genuine_scores >= threshold))   # FN: genuine classified as impostor
+    far = float(np.mean(impostor_scores < threshold))  # FP: impostor classified as genuine
+    frr = float(np.mean(genuine_scores >= threshold))  # FN: genuine classified as impostor
 
     return {
         "eer": eer,
@@ -236,6 +245,7 @@ def latency_stats(
 # Track 1 — Behavioral biometrics
 # ---------------------------------------------------------------------------
 
+
 def _pad_behavior(df: pd.DataFrame, present: list[str]) -> np.ndarray:
     out = pd.DataFrame(0.0, index=df.index, columns=BEHAVIOR_COLUMNS)
     for col in present:
@@ -261,10 +271,7 @@ def _build_km_flat(
 
     rng = np.random.default_rng(seed)
     for subject in subjects:
-        s_df = (
-            cmu_behavior[cmu_behavior["subject"] == subject]
-            .sort_values(["sessionIndex", "rep"])
-        )
+        s_df = cmu_behavior[cmu_behavior["subject"] == subject].sort_values(["sessionIndex", "rep"])
         X_subj = s_df[CMU_COLUMNS].to_numpy(float)
         ref = X_subj[:200]
         test_genuine = X_subj[200:]
@@ -300,10 +307,7 @@ def _eval_flat_unsupervised(
 
     rng = np.random.default_rng(seed)
     for subject in subjects:
-        s_df = (
-            cmu_behavior[cmu_behavior["subject"] == subject]
-            .sort_values(["sessionIndex", "rep"])
-        )
+        s_df = cmu_behavior[cmu_behavior["subject"] == subject].sort_values(["sessionIndex", "rep"])
         X = s_df[CMU_COLUMNS].to_numpy(float)
         ref, test_genuine = X[:200], X[200:]
         if len(ref) < 50 or len(test_genuine) == 0:
@@ -311,7 +315,11 @@ def _eval_flat_unsupervised(
         model = fit_fn(ref)
         genuine_scores.extend(score_fn(model, test_genuine))
         others = cmu_behavior[cmu_behavior["subject"] != subject]
-        imp = others.groupby("subject").sample(n=1, random_state=int(rng.integers(1 << 30)))[CMU_COLUMNS].to_numpy(float)
+        imp = (
+            others.groupby("subject")
+            .sample(n=1, random_state=int(rng.integers(1 << 30)))[CMU_COLUMNS]
+            .to_numpy(float)
+        )
         impostor_scores.extend(score_fn(model, imp))
         models_for_latency.append((model, ref))
 
@@ -323,11 +331,16 @@ def _eval_flat_unsupervised(
     # Latency on first subject's model
     m, ref = models_for_latency[0]
     single = ref[:1]
-    batch = ref[:min(100, len(ref))]
+    batch = ref[: min(100, len(ref))]
     lat = latency_stats(lambda x: score_fn(m, x), single, batch)
 
-    return {"model": name, **metrics, **lat,
-            "genuine_scores": gen.tolist(), "impostor_scores": imp.tolist()}
+    return {
+        "model": name,
+        **metrics,
+        **lat,
+        "genuine_scores": gen.tolist(),
+        "impostor_scores": imp.tolist(),
+    }
 
 
 def _eval_flat_supervised(
@@ -358,11 +371,20 @@ def _eval_flat_supervised(
     metrics = binary_metrics_at_eer(gen, imp)
 
     sample = scaler.transform(train_X[:1]) if scaler else train_X[:1]
-    batch = scaler.transform(train_X[:min(100, len(train_X))]) if scaler else train_X[:min(100, len(train_X))]
+    batch = (
+        scaler.transform(train_X[: min(100, len(train_X))])
+        if scaler
+        else train_X[: min(100, len(train_X))]
+    )
     lat = latency_stats(lambda x: model.predict_proba(x), sample, batch)
 
-    return {"model": name, **metrics, **lat,
-            "genuine_scores": gen.tolist(), "impostor_scores": imp.tolist()}
+    return {
+        "model": name,
+        **metrics,
+        **lat,
+        "genuine_scores": gen.tolist(),
+        "impostor_scores": imp.tolist(),
+    }
 
 
 def _load_onnx_session(model_name: str, stage: str) -> "ort.InferenceSession":
@@ -372,10 +394,11 @@ def _load_onnx_session(model_name: str, stage: str) -> "ort.InferenceSession":
     registered yet — benchmark results must use fully-trained production models.
     """
     from sqlalchemy import select
+
+    from app.config import settings
     from app.db import SessionLocal
     from app.models.governance import ModelRegistry
     from app.s3_client import get_s3
-    from app.config import settings
 
     with SessionLocal() as db:
         row = db.execute(
@@ -414,7 +437,7 @@ def _onnx_recon_errors(
     """
     input_name = sess.get_inputs()[0].name
     recon = sess.run(None, {input_name: windows.astype(np.float32)})[0]
-    per_row_mse = ((recon - windows) ** 2).mean(axis=2)          # (N, seq_len)
+    per_row_mse = ((recon - windows) ** 2).mean(axis=2)  # (N, seq_len)
     weights = masks.astype(np.float32)
     total = np.where(weights.sum(axis=1) > 0, weights.sum(axis=1), 1.0)
     return (per_row_mse * weights).sum(axis=1) / total
@@ -444,11 +467,13 @@ def _eval_sequence_model(
     metrics = binary_metrics_at_eer(gen_errors, imp_errors)
 
     single = val_windows[:1].astype(np.float32)
-    batch = val_windows[:min(100, len(val_windows))].astype(np.float32)
+    batch = val_windows[: min(100, len(val_windows))].astype(np.float32)
     lat = latency_stats(latency_fn, single, batch)
 
     return {
-        "model": name, **metrics, **lat,
+        "model": name,
+        **metrics,
+        **lat,
         "genuine_scores": gen_errors.tolist(),
         "impostor_scores": imp_errors.tolist(),
     }
@@ -475,10 +500,13 @@ def run_track1(
     # "higher = more anomalous = impostor" matches the benchmark's scoring convention.
     def _if_fit(X):
         return IsolationForest(n_estimators=128, contamination="auto", random_state=42).fit(X)
+
     def _if_score(m, X):
         return -m.decision_function(X)
 
-    results.append(_eval_flat_unsupervised("IsolationForest", _if_fit, _if_score, cmu_behavior, seed))
+    results.append(
+        _eval_flat_unsupervised("IsolationForest", _if_fit, _if_score, cmu_behavior, seed)
+    )
 
     # ---- One-Class SVM (per-subject, unsupervised) ----
     def _ocsvm_fit(X):
@@ -486,32 +514,69 @@ def run_track1(
         m = OneClassSVM(kernel="rbf", gamma="scale", nu=0.1).fit(scaler.transform(X))
         m._bench_scaler = scaler
         return m
+
     def _ocsvm_score(m, X):
         return -m.decision_function(m._bench_scaler.transform(X))
 
-    results.append(_eval_flat_unsupervised("OneClassSVM", _ocsvm_fit, _ocsvm_score, cmu_behavior, seed))
+    results.append(
+        _eval_flat_unsupervised("OneClassSVM", _ocsvm_fit, _ocsvm_score, cmu_behavior, seed)
+    )
 
     # ---- Supervised flat models ----
     scaler = StandardScaler().fit(train_X)
 
     def _rf():
         return RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1)
-    results.append(_eval_flat_supervised("RandomForest", _rf, train_X, train_y, genuine_test_list, impostor_test_list, scaler))
+
+    results.append(
+        _eval_flat_supervised(
+            "RandomForest", _rf, train_X, train_y, genuine_test_list, impostor_test_list, scaler
+        )
+    )
 
     if _HAS_LGB:
+
         def _lgb():
             return lgb.LGBMClassifier(n_estimators=200, random_state=42, verbose=-1)
-        results.append(_eval_flat_supervised("LightGBM", _lgb, train_X, train_y, genuine_test_list, impostor_test_list, scaler))
+
+        results.append(
+            _eval_flat_supervised(
+                "LightGBM", _lgb, train_X, train_y, genuine_test_list, impostor_test_list, scaler
+            )
+        )
 
     if _HAS_XGB:
+
         def _xgb():
-            return XGBClassifier(n_estimators=200, max_depth=4, learning_rate=0.1,
-                                 random_state=42, eval_metric="logloss", verbosity=0)
-        results.append(_eval_flat_supervised("XGBoost", _xgb, train_X, train_y, genuine_test_list, impostor_test_list, scaler))
+            return XGBClassifier(
+                n_estimators=200,
+                max_depth=4,
+                learning_rate=0.1,
+                random_state=42,
+                eval_metric="logloss",
+                verbosity=0,
+            )
+
+        results.append(
+            _eval_flat_supervised(
+                "XGBoost", _xgb, train_X, train_y, genuine_test_list, impostor_test_list, scaler
+            )
+        )
 
     def _lr():
         return LogisticRegression(max_iter=2000, random_state=42)
-    results.append(_eval_flat_supervised("LogisticRegression", _lr, train_X, train_y, genuine_test_list, impostor_test_list, scaler))
+
+    results.append(
+        _eval_flat_supervised(
+            "LogisticRegression",
+            _lr,
+            train_X,
+            train_y,
+            genuine_test_list,
+            impostor_test_list,
+            scaler,
+        )
+    )
 
     # ---- Sequence models — load fully-trained ONNX from registry ----
     if _HAS_ORT and hmog_behavior is not None:
@@ -547,8 +612,8 @@ def run_track1(
 
         # (model_name_in_registry, registry_stage, display_name)
         seq_candidates = [
-            ("lstm_autoencoder",    "production", "LSTMAutoencoder"),
-            ("transformer_encoder", "staging",    "TransformerEncoder"),
+            ("lstm_autoencoder", "production", "LSTMAutoencoder"),
+            ("transformer_encoder", "staging", "TransformerEncoder"),
         ]
         for reg_name, stage, display_name in seq_candidates:
             try:
@@ -556,11 +621,17 @@ def run_track1(
                 input_name = sess.get_inputs()[0].name
                 recon_fn = lambda w, m, _s=sess: _onnx_recon_errors(_s, w, m)
                 lat_fn = lambda x, _s=sess, _n=input_name: _s.run(None, {_n: x})
-                results.append(_eval_sequence_model(
-                    display_name, recon_fn, lat_fn,
-                    val_windows, val_masks,
-                    imp_windows, imp_masks,
-                ))
+                results.append(
+                    _eval_sequence_model(
+                        display_name,
+                        recon_fn,
+                        lat_fn,
+                        val_windows,
+                        val_masks,
+                        imp_windows,
+                        imp_masks,
+                    )
+                )
             except Exception as exc:
                 logger.error("sequence model '%s' could not be loaded: %s", display_name, exc)
                 results.append({"model": display_name, "error": str(exc)})
@@ -573,8 +644,15 @@ def run_track1(
 # ---------------------------------------------------------------------------
 
 TXN_FEATURE_COLS = [
-    "amount", "amount_zscore", "velocity_1h", "velocity_24h",
-    "amount_sum_24h", "is_new_payee", "beneficiary_risk", "odd_time", "behavior_score",
+    "amount",
+    "amount_zscore",
+    "velocity_1h",
+    "velocity_24h",
+    "amount_sum_24h",
+    "is_new_payee",
+    "beneficiary_risk",
+    "odd_time",
+    "behavior_score",
 ]
 NEUTRAL_BEHAVIOR_SCORE = 0.5
 
@@ -602,7 +680,8 @@ def run_track2(txn_df: pd.DataFrame, *, seed: int = 42) -> list[dict]:
             "Track 2: strict heuristic (new-payee AND zscore>2 AND odd_time) produced "
             "0 positives on %d rows. Applying relaxed label (new-payee AND zscore>0) "
             "→ %d positives for benchmark evaluation.",
-            len(df), n_relaxed,
+            len(df),
+            n_relaxed,
         )
         if n_relaxed == 0:
             # Last resort: mark top-10% by amount as fraud proxy.
@@ -610,7 +689,8 @@ def run_track2(txn_df: pd.DataFrame, *, seed: int = 42) -> list[dict]:
             relaxed = df["amount"] >= threshold
             logger.warning(
                 "Relaxed heuristic also produced 0 positives. "
-                "Using top-10%% by amount as fraud proxy → %d positives.", int(relaxed.sum())
+                "Using top-10%% by amount as fraud proxy → %d positives.",
+                int(relaxed.sum()),
             )
         y = relaxed.astype(int).to_numpy()
         n_pos = int(y.sum())
@@ -639,18 +719,28 @@ def run_track2(txn_df: pd.DataFrame, *, seed: int = 42) -> list[dict]:
             y_score = model.predict(X_te).astype(float)
 
         roc_auc = float(roc_auc_score(y_te, y_score)) if len(np.unique(y_te)) > 1 else float("nan")
-        pr_auc = float(average_precision_score(y_te, y_score)) if len(np.unique(y_te)) > 1 else float("nan")
+        pr_auc = (
+            float(average_precision_score(y_te, y_score))
+            if len(np.unique(y_te)) > 1
+            else float("nan")
+        )
 
         # recall at fixed FPR = 0.05
-        fpr_arr, tpr_arr, thresh_arr = roc_curve(y_te, y_score) if len(np.unique(y_te)) > 1 else (np.array([0, 1]), np.array([0, 1]), np.array([0]))
-        recall_at_fpr05 = float(np.interp(0.05, fpr_arr, tpr_arr)) if len(np.unique(y_te)) > 1 else float("nan")
+        fpr_arr, tpr_arr, thresh_arr = (
+            roc_curve(y_te, y_score)
+            if len(np.unique(y_te)) > 1
+            else (np.array([0, 1]), np.array([0, 1]), np.array([0]))
+        )
+        recall_at_fpr05 = (
+            float(np.interp(0.05, fpr_arr, tpr_arr)) if len(np.unique(y_te)) > 1 else float("nan")
+        )
 
         # binary at 0.5 threshold for proba-based, or 0 for decision_function
         threshold = 0.5 if use_proba else 0.0
         y_pred = (y_score >= threshold).astype(int)
 
         single = X_te[:1]
-        batch = X_te[:min(100, len(X_te))]
+        batch = X_te[: min(100, len(X_te))]
         if use_proba and hasattr(model, "predict_proba"):
             lat = latency_stats(lambda x: model.predict_proba(x), single, batch)
         else:
@@ -675,31 +765,57 @@ def run_track2(txn_df: pd.DataFrame, *, seed: int = 42) -> list[dict]:
     results: list[dict] = []
 
     if _HAS_XGB:
-        results.append(_eval_t2(
-            "XGBoost",
-            XGBClassifier(n_estimators=200, max_depth=4, learning_rate=0.1,
-                          eval_metric="logloss", random_state=42, verbosity=0),
-            X_tr_sc, X_te_sc, y_train, y_test,
-        ))
+        results.append(
+            _eval_t2(
+                "XGBoost",
+                XGBClassifier(
+                    n_estimators=200,
+                    max_depth=4,
+                    learning_rate=0.1,
+                    eval_metric="logloss",
+                    random_state=42,
+                    verbosity=0,
+                ),
+                X_tr_sc,
+                X_te_sc,
+                y_train,
+                y_test,
+            )
+        )
 
     if _HAS_LGB:
-        results.append(_eval_t2(
-            "LightGBM",
-            lgb.LGBMClassifier(n_estimators=200, random_state=42, verbose=-1),
-            X_tr_sc, X_te_sc, y_train, y_test,
-        ))
+        results.append(
+            _eval_t2(
+                "LightGBM",
+                lgb.LGBMClassifier(n_estimators=200, random_state=42, verbose=-1),
+                X_tr_sc,
+                X_te_sc,
+                y_train,
+                y_test,
+            )
+        )
 
-    results.append(_eval_t2(
-        "RandomForest",
-        RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1),
-        X_tr_sc, X_te_sc, y_train, y_test,
-    ))
+    results.append(
+        _eval_t2(
+            "RandomForest",
+            RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1),
+            X_tr_sc,
+            X_te_sc,
+            y_train,
+            y_test,
+        )
+    )
 
-    results.append(_eval_t2(
-        "LogisticRegression",
-        LogisticRegression(max_iter=2000, random_state=42),
-        X_tr_sc, X_te_sc, y_train, y_test,
-    ))
+    results.append(
+        _eval_t2(
+            "LogisticRegression",
+            LogisticRegression(max_iter=2000, random_state=42),
+            X_tr_sc,
+            X_te_sc,
+            y_train,
+            y_test,
+        )
+    )
 
     return results
 
@@ -708,8 +824,7 @@ def run_track2(txn_df: pd.DataFrame, *, seed: int = 42) -> list[dict]:
 # Report generation
 # ---------------------------------------------------------------------------
 
-# Production architecture is locked per UPGRADE_PLAN §A4 and the explicit
-# architectural decision: AE-primary / IF-shadow / XGBoost-stacking.
+# The production architecture: AE-primary / IF-shadow / XGBoost-stacking.
 # The TransformerEncoder is a benchmark and research model only.
 _PROD_BEHAVIORAL_PRIMARY = "LSTMAutoencoder"
 _PROD_BEHAVIORAL_FALLBACK = "IsolationForest"
@@ -717,8 +832,8 @@ _PROD_DECISION_MODEL = "XGBoost"
 
 # Thresholds that would have to be simultaneously exceeded for a Transformer
 # promotion to even be considered for human review (not auto-promotion).
-_TRANSFORMER_PROMOTION_EER_DELTA = 0.02     # absolute EER improvement over AE
-_TRANSFORMER_PROMOTION_LATENCY_MULTIPLIER = 2.0   # must stay within 2× AE latency
+_TRANSFORMER_PROMOTION_EER_DELTA = 0.02  # absolute EER improvement over AE
+_TRANSFORMER_PROMOTION_LATENCY_MULTIPLIER = 2.0  # must stay within 2× AE latency
 
 
 def _transformer_vs_ae_note(results: list[dict]) -> str:
@@ -741,7 +856,7 @@ def _transformer_vs_ae_note(results: list[dict]) -> str:
     ae_auc = ae.get("roc_auc", float("nan"))
     tx_auc = tx.get("roc_auc", float("nan"))
 
-    eer_delta = ae_eer - tx_eer   # positive = Transformer is better
+    eer_delta = ae_eer - tx_eer  # positive = Transformer is better
     lat_ratio = tx_lat / max(ae_lat, 1e-9)
 
     eer_better = not np.isnan(eer_delta) and eer_delta >= _TRANSFORMER_PROMOTION_EER_DELTA
@@ -772,19 +887,19 @@ def _transformer_vs_ae_note(results: list[dict]) -> str:
 def _recommend_track1(results: list[dict]) -> tuple[str, str]:
     """Production stack is locked; return AE + IF with benchmark evidence."""
     valid = [r for r in results if "eer" in r and not np.isnan(r.get("eer", float("nan")))]
-    benchmark_winner = (
-        min(valid, key=lambda r: r["eer"])["model"] if valid else "N/A"
-    )
+    benchmark_winner = min(valid, key=lambda r: r["eer"])["model"] if valid else "N/A"
     ae_result = next((r for r in valid if r["model"] == _PROD_BEHAVIORAL_PRIMARY), None)
     ae_eer_note = (
         f"LSTMAutoencoder achieved EER={ae_result['eer']:.4f} "
         f"(G6 target ≤ 0.10: {'PASS' if ae_result['eer'] <= 0.10 else 'FAIL'})."
-        if ae_result else "LSTMAutoencoder result not available."
+        if ae_result
+        else "LSTMAutoencoder result not available."
     )
     if_result = next((r for r in valid if r["model"] == _PROD_BEHAVIORAL_FALLBACK), None)
     if_eer_note = (
         f"IsolationForest (shadow/fallback) achieved EER={if_result['eer']:.4f}."
-        if if_result else "IsolationForest result not available."
+        if if_result
+        else "IsolationForest result not available."
     )
 
     rationale = (
@@ -800,14 +915,13 @@ def _recommend_track1(results: list[dict]) -> tuple[str, str]:
 def _recommend_track2(results: list[dict]) -> tuple[str, str]:
     """Production model is locked to XGBoost; surface comparison as evidence."""
     valid = [r for r in results if "pr_auc" in r and not np.isnan(r.get("pr_auc", float("nan")))]
-    benchmark_winner = (
-        max(valid, key=lambda r: r["pr_auc"])["model"] if valid else "N/A"
-    )
+    benchmark_winner = max(valid, key=lambda r: r["pr_auc"])["model"] if valid else "N/A"
     xgb_result = next((r for r in valid if r["model"] == _PROD_DECISION_MODEL), None)
     xgb_note = (
         f"XGBoost achieved PR-AUC={xgb_result['pr_auc']:.4f}, "
         f"recall@FPR=0.05={xgb_result.get('recall_at_fpr05', float('nan')):.4f}."
-        if xgb_result else "XGBoost result not available."
+        if xgb_result
+        else "XGBoost result not available."
     )
     rationale = (
         f"**Production model is fixed:** {_PROD_DECISION_MODEL} (stacked on Behavior_Score). "
@@ -818,9 +932,12 @@ def _recommend_track2(results: list[dict]) -> tuple[str, str]:
     return _PROD_DECISION_MODEL, rationale
 
 
-def _save_curves(track1_results: list[dict], track2_results: list[dict], reports_dir: str) -> list[str]:
+def _save_curves(
+    track1_results: list[dict], track2_results: list[dict], reports_dir: str
+) -> list[str]:
     try:
         import matplotlib
+
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
@@ -920,8 +1037,18 @@ def _save_curves(track1_results: list[dict], track2_results: list[dict], reports
 
 
 def _fmt_t1_table(results: list[dict]) -> str:
-    cols = ["model", "eer", "far", "frr", "roc_auc", "pr_auc",
-            "accuracy", "f1", "single_p50_ms", "single_p95_ms"]
+    cols = [
+        "model",
+        "eer",
+        "far",
+        "frr",
+        "roc_auc",
+        "pr_auc",
+        "accuracy",
+        "f1",
+        "single_p50_ms",
+        "single_p95_ms",
+    ]
     header = "| " + " | ".join(f"{c}" for c in cols) + " |"
     sep = "| " + " | ".join("---" for _ in cols) + " |"
     rows = [header, sep]
@@ -930,16 +1057,24 @@ def _fmt_t1_table(results: list[dict]) -> str:
             cells = [r["model"]] + ["ERR"] * (len(cols) - 1)
         else:
             cells = [r.get("model", "?")] + [
-                f"{r.get(c, float('nan')):.4f}" if c != "model" else r.get(c, "?")
-                for c in cols[1:]
+                f"{r.get(c, float('nan')):.4f}" if c != "model" else r.get(c, "?") for c in cols[1:]
             ]
         rows.append("| " + " | ".join(str(c) for c in cells) + " |")
     return "\n".join(rows)
 
 
 def _fmt_t2_table(results: list[dict]) -> str:
-    cols = ["model", "roc_auc", "pr_auc", "recall_at_fpr05",
-            "precision", "recall", "f1", "single_p50_ms", "single_p95_ms"]
+    cols = [
+        "model",
+        "roc_auc",
+        "pr_auc",
+        "recall_at_fpr05",
+        "precision",
+        "recall",
+        "f1",
+        "single_p50_ms",
+        "single_p95_ms",
+    ]
     header = "| " + " | ".join(c for c in cols) + " |"
     sep = "| " + " | ".join("---" for _ in cols) + " |"
     rows = [header, sep]
@@ -948,8 +1083,7 @@ def _fmt_t2_table(results: list[dict]) -> str:
             cells = [r["model"]] + ["ERR"] * (len(cols) - 1)
         else:
             cells = [r.get("model", "?")] + [
-                f"{r.get(c, float('nan')):.4f}" if c != "model" else r.get(c, "?")
-                for c in cols[1:]
+                f"{r.get(c, float('nan')):.4f}" if c != "model" else r.get(c, "?") for c in cols[1:]
             ]
         rows.append("| " + " | ".join(str(c) for c in cells) + " |")
     return "\n".join(rows)
@@ -983,15 +1117,16 @@ def build_report(
             "_orient_anomaly_scores may have been bypassed.",
             _inverted,
         )
-        raise AssertionError(
-            f"AUC < 0.5 after orientation fix for anomaly models: {_inverted}"
-        )
+        raise AssertionError(f"AUC < 0.5 after orientation fix for anomaly models: {_inverted}")
 
     # Strip raw score arrays from JSON (large, not useful in the summary)
     def _strip(rs):
         return [
-            {k: v for k, v in r.items()
-             if k not in ("genuine_scores", "impostor_scores", "y_score", "y_test")}
+            {
+                k: v
+                for k, v in r.items()
+                if k not in ("genuine_scores", "impostor_scores", "y_score", "y_test")
+            }
             for r in rs
         ]
 
@@ -1018,16 +1153,15 @@ def build_report(
     png_rel = lambda p: os.path.relpath(p, os.path.dirname(md_path)).replace("\\", "/")
     curve_section = (
         "\n".join(f"![{os.path.basename(p)}]({png_rel(p)})" for p in png_paths)
-        if png_paths else "_matplotlib not available — install to generate PNGs._"
+        if png_paths
+        else "_matplotlib not available — install to generate PNGs._"
     )
 
     md = textwrap.dedent(f"""\
-    # CogniGuard — Model Evaluation Report (Phase A)
+    # CogniGuard — Model Evaluation Report
 
     > **Purpose:** comprehensive model bake-off to validate the chosen production
     > architecture and provide evidence of rigorous model selection.
-    > This is a **validation report**, not a selection decision — the production stack
-    > is locked (see below). Approve this report to unblock Phases B–F.
 
     ---
 
@@ -1100,14 +1234,8 @@ def build_report(
 
     ---
 
-    ## Approval Gate
-
-    Review the tables, Transformer Validation section, and curves above, then either:
-
-    - **Approve** → Phase B–F work may begin; production stack remains as declared.
-    - **Override** → Provide explicit written justification to promote the Transformer
-      (must show improvement on EER, FAR/FRR, latency, and deployment suitability
-      simultaneously). Phase F's champion-challenger flow handles the actual promotion.
+    The Transformer is research only. Replacing the production model would go through the
+    champion/challenger flow (`training/promote.py`).
     """)
 
     with open(md_path, "w", encoding="utf-8") as f:
@@ -1120,6 +1248,7 @@ def build_report(
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
+
 
 def main() -> None:
     logging.basicConfig(level="INFO", format="%(levelname)s  %(name)s  %(message)s")
@@ -1157,23 +1286,39 @@ def main() -> None:
     ps = report["production_stack"]
     logger.info(
         "Production stack confirmed — behavioral: %s (primary) / %s (fallback), decision: %s",
-        ps["behavioral_primary"], ps["behavioral_fallback"], ps["decision_model"],
+        ps["behavioral_primary"],
+        ps["behavioral_fallback"],
+        ps["decision_model"],
     )
     print("\n--- Track 1 leaderboard (sorted by EER ↑) ---")
     t1_valid = [r for r in track1 if "eer" in r]
     for r in sorted(t1_valid, key=lambda x: x.get("eer", 1.0)):
-        tag = " ← production" if r["model"] == _PROD_BEHAVIORAL_PRIMARY else (
-              " ← fallback"   if r["model"] == _PROD_BEHAVIORAL_FALLBACK else (
-              " [research]"   if r["model"] == "TransformerEncoder" else ""))
-        print(f"  {r['model']:22s}  EER={r['eer']:.4f}  ROC-AUC={r.get('roc_auc', float('nan')):.4f}  p95={r.get('single_p95_ms', float('nan')):.1f}ms{tag}")
+        tag = (
+            " ← production"
+            if r["model"] == _PROD_BEHAVIORAL_PRIMARY
+            else (
+                " ← fallback"
+                if r["model"] == _PROD_BEHAVIORAL_FALLBACK
+                else (" [research]" if r["model"] == "TransformerEncoder" else "")
+            )
+        )
+        print(
+            f"  {r['model']:22s}  EER={r['eer']:.4f}  ROC-AUC={r.get('roc_auc', float('nan')):.4f}  p95={r.get('single_p95_ms', float('nan')):.1f}ms{tag}"
+        )
     print("\n--- Track 2 leaderboard (sorted by PR-AUC ↑) ---")
     t2_valid = [r for r in track2 if "pr_auc" in r]
     for r in sorted(t2_valid, key=lambda x: x.get("pr_auc", 0), reverse=True):
         tag = " ← production" if r["model"] == _PROD_DECISION_MODEL else ""
-        print(f"  {r['model']:22s}  PR-AUC={r.get('pr_auc', float('nan')):.4f}  ROC-AUC={r.get('roc_auc', float('nan')):.4f}  p95={r.get('single_p95_ms', float('nan')):.1f}ms{tag}")
-    print(f"\nProduction stack: {ps['behavioral_primary']} (primary) + "
-          f"{ps['behavioral_fallback']} (fallback) + {ps['decision_model']} (decision)")
-    print("TransformerEncoder: research/benchmark only — see MODEL_EVALUATION.md for validation notes.")
+        print(
+            f"  {r['model']:22s}  PR-AUC={r.get('pr_auc', float('nan')):.4f}  ROC-AUC={r.get('roc_auc', float('nan')):.4f}  p95={r.get('single_p95_ms', float('nan')):.1f}ms{tag}"
+        )
+    print(
+        f"\nProduction stack: {ps['behavioral_primary']} (primary) + "
+        f"{ps['behavioral_fallback']} (fallback) + {ps['decision_model']} (decision)"
+    )
+    print(
+        "TransformerEncoder: research/benchmark only — see MODEL_EVALUATION.md for validation notes."
+    )
     print("\nSee MODEL_EVALUATION.md for the full report.")
 
 

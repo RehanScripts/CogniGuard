@@ -12,7 +12,7 @@ export default function EventDrawer({ row, onClose }: EventDrawerProps) {
   const navigate = useNavigate();
 
   return (
-    <div className="fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col border-l border-soc-border bg-soc-surface shadow-xl overflow-y-auto">
+    <div className="fixed inset-y-0 right-0 !mt-0 z-30 flex w-full max-w-md flex-col border-l border-soc-border bg-soc-surface shadow-xl overflow-y-auto">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-soc-border px-5 py-4">
         <div>

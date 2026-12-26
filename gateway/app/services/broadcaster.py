@@ -1,4 +1,4 @@
-"""SOC broadcaster (Architecture §4.1/§6, Implementation.md Phase 9): bridges the
+"""SOC broadcaster: bridges the
 `risk_scores`/`decisions` Kafka output topics to a Redis pub/sub channel (`soc-feed`)
 so `routers/ws.py` can fan them out to connected dashboard WebSocket clients.
 

@@ -2,17 +2,16 @@ package com.cogniguard.capturesdk.integrity
 
 import com.cogniguard.capturesdk.model.SignedBehaviorPayload
 import com.cogniguard.capturesdk.model.UnsignedBehaviorPayload
-import java.security.MessageDigest
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * `key = sha256(signingSecret + nonce)`, `msg = nonce + canonical(metrics) +
- * fingerprint + ts` -- mirrors `gateway/app/services/integrity.py::compute_signature`
- * and `behavior-sdk/src/payload.ts::signPayload` exactly (Implementation.md Phase
- * 17/18). `ts` uses `Instant.now().toString()` (`...Z` suffix, ISO-8601), the same
+ * `msg = nonce + canonical(metrics) + fingerprint + ts`, keyed with the one-time
+ * `signing_key` the gateway hands out together with the nonce, so the app ships no
+ * secret -- mirrors `gateway/app/services/integrity.py::compute_signature`
+ * and `behavior-sdk/src/payload.ts::signPayload` exactly. `ts` uses `Instant.now().toString()` (`...Z` suffix, ISO-8601), the same
  * format `new Date().toISOString()` already produces on the web side and that the
  * gateway's `datetime.fromisoformat` (Python 3.11+) already parses successfully.
  */
@@ -34,12 +33,12 @@ object Signer {
         seqCounter.updateAndGet { prev -> maxOf(prev, nowMillis) }
     }
 
-    private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+    fun fromHex(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { i -> hex.substring(2 * i, 2 * i + 2).toInt(16).toByte() }
 
-    private fun hmacSha256Hex(signingSecret: String, nonce: String, msg: String): String {
-        val keyBytes = sha256((signingSecret + nonce).toByteArray(Charsets.UTF_8))
+    private fun hmacSha256Hex(signingKey: ByteArray, msg: String): String {
         val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
+        mac.init(SecretKeySpec(signingKey, "HmacSHA256"))
         val sig = mac.doFinal(msg.toByteArray(Charsets.UTF_8))
         // Byte is signed in Kotlin/Java -- formatting it directly with "%02x" lets
         // Java's Formatter sign-extend any byte >= 0x80 to a 4-byte int (e.g. -1 ->
@@ -52,13 +51,13 @@ object Signer {
     fun sign(
         partial: UnsignedBehaviorPayload,
         nonce: String,
-        signingSecret: String,
+        signingKey: ByteArray,
         ts: String = Instant.now().toString(),
     ): SignedBehaviorPayload {
         val seq = seqCounter.incrementAndGet()
         val canonicalStr = canonical(buildCanonicalMetricsTree(partial))
         val msg = nonce + canonicalStr + partial.device.fingerprint + ts
-        val sig = hmacSha256Hex(signingSecret, nonce, msg)
+        val sig = hmacSha256Hex(signingKey, msg)
         return SignedBehaviorPayload(unsigned = partial, nonce = nonce, seq = seq, ts = ts, integritySig = sig)
     }
 }

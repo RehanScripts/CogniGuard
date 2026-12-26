@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Customer banking home screen (Phase 31) -- lands here after `allow`/verified login
+/** Customer banking home screen -- lands here after `allow`/verified login
  * instead of going straight to Transfer, mirroring `web-app/src/pages/Dashboard.tsx`'s
  * place in the nav graph: Login -> Dashboard -> Transfer -> Success, with Dashboard also
  * branching to Security Center and Transaction History. Reads the real, PII-masked
@@ -34,7 +34,7 @@ class DashboardActivity : MonitoredSessionActivity() {
         super.onCreate(savedInstanceState)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_dashboard)
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
 
         sessionToken = intent.getStringExtra(EXTRA_SESSION_TOKEN)
         username = intent.getStringExtra(EXTRA_USERNAME) ?: "genuine"
@@ -98,7 +98,7 @@ class DashboardActivity : MonitoredSessionActivity() {
                     val empty = TextView(this@DashboardActivity)
                     empty.text = "No transactions yet."
                     empty.textSize = 13f
-                    empty.setTextColor(resources.getColor(R.color.cbi_text_muted, theme))
+                    empty.setTextColor(resources.getColor(R.color.bank_text_muted, theme))
                     recentTransactionsContainer.addView(empty)
                 }
 

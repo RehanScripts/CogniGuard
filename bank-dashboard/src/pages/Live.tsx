@@ -7,6 +7,7 @@ import BandDistribution from "../components/BandDistribution";
 import EventDrawer from "../components/EventDrawer";
 import EventTable, { type EventRow } from "../components/EventTable";
 import TrustPanel from "../components/TrustPanel";
+import { mergeRow } from "../feed";
 import {
   type RiskScoreEvent,
   type SocFeedEvent,
@@ -59,8 +60,6 @@ function socEventToRow(event: SocFeedEvent, key: string): EventRow | null {
   };
 }
 
-const MAX_ROWS = 200;
-
 export default function Live() {
   const [rows, setRows] = useState<EventRow[]>([]);
   const [latestRisk, setLatestRisk] = useState<RiskScoreEvent | null>(null);
@@ -78,7 +77,7 @@ export default function Live() {
     const disconnect = connectSocFeed((event) => {
       counter += 1;
       const row = socEventToRow(event, `live-${counter}`);
-      if (row) setRows((prev) => [row, ...prev].slice(0, MAX_ROWS));
+      if (row) setRows((prev) => mergeRow(prev, row));
       if (isRiskScoreEvent(event)) {
         setLatestRisk(event);
       }

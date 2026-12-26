@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type SocFeedEvent, isDecisionEvent, isRiskScoreEvent } from "./ws";
+import { setAdminToken } from "./api";
+import { type SocFeedEvent, connectSocFeed, isDecisionEvent, isRiskScoreEvent } from "./ws";
 
 const decisionEvent: SocFeedEvent = {
   entity_type: "login",
@@ -32,5 +33,60 @@ describe("soc feed event classification", () => {
   it("classifies a message with `final_risk_score` as a RiskScoreEvent", () => {
     expect(isRiskScoreEvent(riskScoreEvent)).toBe(true);
     expect(isDecisionEvent(riskScoreEvent)).toBe(false);
+  });
+});
+
+describe("connectSocFeed", () => {
+  class FakeSocket {
+    static all: FakeSocket[] = [];
+    sent: string[] = [];
+    onopen?: () => void;
+    onclose?: (e: { code: number }) => void;
+    onmessage?: (e: { data: string }) => void;
+    constructor() {
+      FakeSocket.all.push(this);
+    }
+    send(data: string) {
+      this.sent.push(data);
+    }
+    close() {}
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", FakeSocket);
+    FakeSocket.all = [];
+    setAdminToken("jwt");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("authenticates first, reports open only when accepted, and reconnects", () => {
+    const status = vi.fn();
+    const events = vi.fn();
+    const stop = connectSocFeed(events, status);
+    const first = FakeSocket.all[0]!;
+    first.onopen!();
+    expect(first.sent).toEqual(['{"token":"jwt"}']);
+    expect(status).not.toHaveBeenCalled();
+    first.onmessage!({ data: '{"event_type":"ready"}' });
+    expect(status).toHaveBeenLastCalledWith("open");
+    first.onmessage!({ data: JSON.stringify(decisionEvent) });
+    expect(events).toHaveBeenCalledTimes(1);
+
+    first.onclose!({ code: 1006 });
+    expect(status).toHaveBeenLastCalledWith("closed");
+    vi.advanceTimersByTime(1000);
+    expect(FakeSocket.all).toHaveLength(2);
+    stop();
+  });
+
+  it("does not hammer the gateway when the token is refused", () => {
+    connectSocFeed(vi.fn());
+    FakeSocket.all[0]!.onclose!({ code: 4401 });
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.all).toHaveLength(1);
   });
 });

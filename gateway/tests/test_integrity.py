@@ -1,4 +1,4 @@
-"""Phase 8 acceptance check: nonce/HMAC/seq/skew anti-replay (Implementation.md line 499)."""
+"""nonce/HMAC/seq/skew anti-replay."""
 
 from __future__ import annotations
 

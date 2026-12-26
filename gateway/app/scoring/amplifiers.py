@@ -1,5 +1,5 @@
-"""§10.3 Dynamic Risk Amplifiers (multiplicative). Multipliers come ONLY from the active
-policy -- never hardcoded (CLAUDE.md invariant 12).
+"""Dynamic Risk Amplifiers (multiplicative). Multipliers come ONLY from the active
+policy -- never hardcoded.
 """
 
 from __future__ import annotations
@@ -13,8 +13,7 @@ from ..schemas.scoring import Amplifier
 
 class TxnContext(BaseModel):
     """Minimal transaction-context contract evaluate() needs -- sourced by the caller
-    (Phase 7/8) from whatever Redis/Postgres reads it already does; Phase 6 only defines
-    the shape, no new Redis keys/Flink wiring."""
+    from whatever Redis/Postgres reads it already does."""
 
     payee_age_minutes: float | None = None  # None = not a freshly-added payee / unknown
     daily_avg_amount: float = 0.0
@@ -30,6 +29,7 @@ class TxnContext(BaseModel):
 # always comes from policy.
 NEW_PAYEE_WINDOW_MIN = 120  # "<2h"
 NEW_PAYEE_AMOUNT_RATIO = 0.80  # ">80% daily-avg"
+NEW_PAYEE_AMOUNT_NO_HISTORY = 5_000.0  # stand-in until the customer has a spending history
 RAPID_FANOUT_MIN_PAYEES = 3  # "≥N distinct new payees"
 DRAIN_BALANCE_RATIO = 0.90  # "≥90% balance"
 COERCION_DWELL_MS = 30_000  # "long pre-txn dwell"
@@ -42,14 +42,14 @@ def evaluate(txn_ctx: TxnContext, policy_amps: Mapping[str, float]) -> list[Ampl
     if (
         txn_ctx.payee_age_minutes is not None
         and txn_ctx.payee_age_minutes < NEW_PAYEE_WINDOW_MIN
-        and txn_ctx.daily_avg_amount > 0
-        and txn_ctx.amount > NEW_PAYEE_AMOUNT_RATIO * txn_ctx.daily_avg_amount
+        and txn_ctx.amount
+        > (NEW_PAYEE_AMOUNT_RATIO * txn_ctx.daily_avg_amount or NEW_PAYEE_AMOUNT_NO_HISTORY)
     ):
         fired.append(
             Amplifier(
                 code="NEW_BENEF_HIGHVAL",
                 multiplier=policy_amps["NEW_BENEF_HIGHVAL"],
-                detail=f"payee added {txn_ctx.payee_age_minutes:.0f}min ago, amount exceeds 80% of daily avg",
+                detail=f"payee added {txn_ctx.payee_age_minutes:.0f}min ago, unusually large amount",
             )
         )
 

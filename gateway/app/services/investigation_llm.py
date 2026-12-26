@@ -1,4 +1,4 @@
-"""LLM investigation assistant (Phase D5).
+"""LLM investigation assistant.
 
 Provider interface + deterministic local stub now; Claude API deferred until
 ANTHROPIC_API_KEY + LLM_PROVIDER=claude are set in env.
@@ -125,7 +125,7 @@ class ClaudeProvider:
         stub_result = await stub.investigate(case_id, case, db)
 
         prompt = (
-            f"You are a fraud analyst at Central Bank of India reviewing a flagged case.\n\n"
+            f"You are a fraud analyst at a retail bank reviewing a flagged case.\n\n"
             f"Case summary: {stub_result.summary}\n"
             f"Risk factors: {json.dumps(stub_result.risk_factors)}\n\n"
             "In 2-3 sentences: (1) What is the most likely fraud scenario? "

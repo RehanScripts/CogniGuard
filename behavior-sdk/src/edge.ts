@@ -22,7 +22,7 @@ function pstdev(values: number[]): number {
 }
 
 /**
- * Mobile edge feature extraction (NFR-10): raw touch/sensor streams never leave the
+ * Mobile edge feature extraction: raw touch/sensor streams never leave the
  * device — only this derived feature vector is sent, folding into `derived_features`.
  * `swipe_velocity_norm`/`swipe_angle_dev` use the same formulas as
  * `feature_reader.py::_behavior_from_payload`'s web-path reduction so a mobile-derived

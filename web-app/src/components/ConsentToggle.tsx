@@ -1,52 +1,44 @@
 import { useState } from "react";
 
-import { setConsent } from "../api";
+import { getSessionToken, setConsent } from "../api";
 
-interface ConsentToggleProps {
-  username: string;
-}
-
-export default function ConsentToggle({ username }: ConsentToggleProps) {
-  const [status, setStatus] = useState<string | null>(null);
+/** Lets a signed-in customer switch behavioural profiling on or off (DPDP Act consent). */
+export default function ConsentToggle({ username }: { username: string }) {
+  const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function handle(action: "GRANT" | "WITHDRAW") {
-    if (!username) return;
+  async function change(action: "GRANT" | "WITHDRAW") {
+    const token = getSessionToken();
+    if (!token) return;
     setBusy(true);
     try {
-      const { body } = await setConsent(username, action);
-      setStatus(body.consent_status ?? null);
+      const { status } = await setConsent(username, action, { token });
+      if (status !== 200) setMessage("Could not change your consent. Please try again.");
+      else if (action === "GRANT") setMessage("Behavioural protection is on.");
+      else setMessage("Consent withdrawn. Your typing profile and samples have been deleted.");
+    } catch {
+      setMessage("Could not change your consent. Please try again.");
     } finally {
       setBusy(false);
     }
   }
 
+  const button = "rounded-lg border border-outline-variant px-3 py-1.5 text-xs font-semibold hover:border-primary";
   return (
-    <div className="text-sm text-gray-600">
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          className="rounded bg-gray-100 px-2 py-1"
-          onClick={() => handle("GRANT")}
-        >
-          Grant behavioral consent
+    <div className="text-sm text-on-surface-variant">
+      <p className="mb-3">
+        CogniGuard learns how you type and move the pointer to recognise when someone else is using
+        your account. Withdrawing consent deletes what it learned.
+      </p>
+      <div className="flex gap-2">
+        <button type="button" disabled={busy} className={button} onClick={() => void change("GRANT")}>
+          Allow
         </button>
-        <button
-          type="button"
-          disabled={busy}
-          className="rounded bg-gray-100 px-2 py-1"
-          onClick={() => handle("WITHDRAW")}
-        >
+        <button type="button" disabled={busy} className={button} onClick={() => void change("WITHDRAW")}>
           Withdraw consent
         </button>
       </div>
-      {status === "WITHDRAWN" && (
-        <p className="mt-1 text-xs text-gray-500">
-          Consent withdrawn. Your raw behavioral samples and per-user model will be purged by the
-          compliance right-to-be-forgotten job -- this does not happen instantly.
-        </p>
-      )}
+      {message && <p className="mt-2 text-xs">{message}</p>}
     </div>
   );
 }

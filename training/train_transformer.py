@@ -1,4 +1,4 @@
-"""Transformer Encoder autoencoder — benchmark and research model (UPGRADE_PLAN Phase A1).
+"""Transformer Encoder autoencoder — benchmark and research model.
 
 DEPLOYMENT STATUS: research / benchmark only. Registered at stage `staging`.
 It is evaluated head-to-head against the LSTM Autoencoder in benchmark.py to provide
@@ -32,11 +32,9 @@ import os
 
 import numpy as np
 import tensorflow as tf
-import tf2onnx
 from tensorflow import keras
 
 from app.config import settings
-from app.scoring import calibration
 from app.scoring.autoencoder import MIN_SEQ, N_FEATURES, SEQ_LEN
 from training import registry, s3_io
 from training.datasets import cmu, hmog
@@ -120,9 +118,7 @@ def build_model(
     serving_model adds the inverse normalization back so external contract is
     raw-in / raw-out — identical to build_model() in train_lstm_autoencoder.py.
     """
-    norm = keras.layers.Normalization(
-        axis=-1, mean=feature_mean, variance=feature_var, name="norm"
-    )
+    norm = keras.layers.Normalization(axis=-1, mean=feature_mean, variance=feature_var, name="norm")
     denorm = keras.layers.Normalization(
         axis=-1, mean=feature_mean, variance=feature_var, invert=True, name="denorm"
     )
@@ -133,18 +129,24 @@ def build_model(
     x = keras.layers.Dense(d_model, name="proj_in")(x)
     x = _SinusoidalPositionalEncoding(seq_len, d_model, name="pos_enc")(x)
     x = _transformer_block(
-        x, num_heads=num_heads, key_dim=d_model // num_heads,
-        ff_dim=ff_dim, d_model=d_model, name_prefix="blk1",
+        x,
+        num_heads=num_heads,
+        key_dim=d_model // num_heads,
+        ff_dim=ff_dim,
+        d_model=d_model,
+        name_prefix="blk1",
     )
     x = _transformer_block(
-        x, num_heads=num_heads, key_dim=d_model // num_heads,
-        ff_dim=ff_dim, d_model=d_model, name_prefix="blk2",
+        x,
+        num_heads=num_heads,
+        key_dim=d_model // num_heads,
+        ff_dim=ff_dim,
+        d_model=d_model,
+        name_prefix="blk2",
     )
     normalized_recon = keras.layers.Dense(n_features, name="proj_out")(x)
 
-    training_model = keras.Model(
-        inputs, normalized_recon, name="transformer_encoder_training"
-    )
+    training_model = keras.Model(inputs, normalized_recon, name="transformer_encoder_training")
     training_model.compile(optimizer="adam", loss="mse")
 
     raw_recon = denorm(normalized_recon)
@@ -207,9 +209,7 @@ def main(
     onnx_uri = s3_io.write_bytes(
         onnx_bytes,
         f"models/transformer_encoder/{version}/model.onnx",
-        local_path=os.path.join(
-            settings.model_dir, "transformer_encoder", version, "model.onnx"
-        ),
+        local_path=os.path.join(settings.model_dir, "transformer_encoder", version, "model.onnx"),
     )
     calib_payload = {
         "scale": calib_params.scale,
@@ -254,7 +254,7 @@ if __name__ == "__main__":
         "--stage",
         choices=["staging", "production"],
         default="staging",
-        help="model registry stage (default: staging — Phase A does not promote to production)",
+        help="model registry stage (default: staging)",
     )
     parser.add_argument("--epochs", type=int, default=20)
     args = parser.parse_args()

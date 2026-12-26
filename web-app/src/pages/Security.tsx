@@ -18,7 +18,7 @@ import Footer from "../components/Footer";
 export default function Security() {
   const navigate = useNavigate();
   const location = useLocation();
-  const username = (location.state as { username?: string } | null)?.username ?? "genuine";
+  const username = (location.state as { username?: string } | null)?.username;
 
   const [devices, setDevices] = useState<TrustedDeviceOut[]>([]);
   const [sessions, setSessions] = useState<ActiveSessionOut[]>([]);

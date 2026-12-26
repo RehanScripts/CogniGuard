@@ -10,12 +10,11 @@ import java.time.Instant
 import java.util.Locale
 import java.util.UUID
 
-/** Transfer confirmation screen (Phase 31) -- shown once `TransferActivity` sees a
+/** Transfer confirmation screen -- shown once `TransferActivity` sees a
  * cleared `allow` with no pending coercion-check/manual-amount/cooling control.
  *
  * The gateway's `/api/v1/payment/score` is a risk-decision endpoint, not a ledger
- * write (CLAUDE.md invariant 7 -- only `risk_scores`/`decisions`/`audit_logs` are
- * persisted there); this prototype has no transaction-posting endpoint to fetch a real
+ * write; this prototype has no transaction-posting endpoint to fetch a real
  * ledger id from. The reference id/timestamp shown here are generated client-side for
  * display only -- everything else on this screen (amount, beneficiary, the verified
  * decision itself) is the real response from that scoring call. */

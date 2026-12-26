@@ -1,6 +1,6 @@
-"""Data-driven per-user enrollment (Implementation.md Phase 21).
+"""Data-driven per-user enrollment.
 
-Rehan and Ojas are ordinary registered users; there is **no seeding or hardcoding** of
+There is **no seeding or hardcoding** of
 behavioral baselines. Each completes ~`MIN_ENROLL_SESSIONS` genuine login/app-open
 cycles, and this service computes the two durable identity artifacts entirely from that
 captured data:
@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session as DbSession
 from training.train_isolation_forest import BEHAVIOR_COLUMNS
 
 from ..models.user import User
-from ..schemas.enrollment import EnrollRequest, EnrollmentProgress, EnrollResponse
+from ..schemas.enrollment import EnrollmentProgress, EnrollRequest, EnrollResponse
 from ..scoring import calibration, identity
 from ..scoring.calibration import CalibrationParams
 from .policy import active_policy

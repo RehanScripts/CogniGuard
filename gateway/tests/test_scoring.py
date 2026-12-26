@@ -1,4 +1,4 @@
-"""Phase 6 acceptance check (Implementation.md lines 416-424). Pure-logic unit tests --
+"""Pure-logic unit tests --
 fits tiny in-memory IsolationForest/XGBClassifier models and a fake Registry, so none of
 these need live Postgres/Redis/S3.
 """
@@ -119,7 +119,7 @@ def fitted_isolation_forest():
 
 @pytest.fixture(scope="module")
 def fitted_xgboost():
-    """Cleanly separable synthetic data: the fraud class always satisfies the PRD §6.6
+    """Cleanly separable synthetic data: the fraud class always satisfies one
     heuristic (amount_zscore>2 & is_new_payee & odd_time), the genuine class never does
     -- so a small model learns the boundary reliably instead of overfitting on a
     near-empty minority class (the real risk with fully-random labels)."""

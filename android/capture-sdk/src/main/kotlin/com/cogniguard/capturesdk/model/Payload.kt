@@ -2,7 +2,7 @@ package com.cogniguard.capturesdk.model
 
 /**
  * Mirrors `gateway/app/schemas/behavior.py::BehaviorPayload` field-for-field
- * (Implementation.md Phase 18), the same way `behavior-sdk/src/types.ts` does for the
+ *, the same way `behavior-sdk/src/types.ts` does for the
  * web SDK. Kept as plain data classes (no JSON-library annotations) -- the wire
  * encoding lives entirely in `net/CogniGuardClient.kt`'s explicit
  * `JSONObject`/`JSONArray` construction, so there is exactly one place that has to

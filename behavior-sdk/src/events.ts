@@ -62,6 +62,9 @@ export class KeystrokeCapture {
   }
 }
 
+/** Between two submissions only the latest movement matters; don't grow without bound. */
+const MAX_BUFFERED_MOVES = 500;
+
 export class MouseCapture {
   private moveBuffer: MouseMove[] = [];
   private clickBuffer: MouseClick[] = [];
@@ -86,6 +89,7 @@ export class MouseCapture {
 
   private handleMove(e: MouseEvent): void {
     this.moveBuffer.push({ x: e.clientX, y: e.clientY, t: this.now() });
+    if (this.moveBuffer.length > MAX_BUFFERED_MOVES) this.moveBuffer.shift();
   }
 
   private handleDown(): void {

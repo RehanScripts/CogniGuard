@@ -1,5 +1,4 @@
-"""Admin router (Implementation.md Phase 8 subset + Phase 9 `/cases` + Phase 12
-`/models`+`/drift`; Phase 30 RBAC): `/login` is open; every other route requires the
+"""Admin router: `/login` is open; every other route requires the
 admin-track JWT (`deps.require_role`) -- `admin` for policy/model writes, either
 `admin` or `analyst` for read/case-triage routes.
 """
@@ -8,6 +7,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from redis import Redis
@@ -17,16 +17,16 @@ from sqlalchemy.orm import Session as DbSession
 from training import drift_monitor, promote
 
 from .. import deps
-from ..redis_client import redis_client
+from ..config import settings
 from ..models.behavior import BehaviorSample
 from ..models.device import Device, UserDevice
 from ..models.governance import Case, ModelRegistry
 from ..models.scoring import AuthChallenge, Decision, RiskScore
-from ..models.session import LoginEvent, Session as SessionModel
+from ..models.session import LoginEvent
+from ..models.session import Session as SessionModel
 from ..models.transaction import Transaction
 from ..models.user import User
-from ..scoring import shap_explainer
-from ..scoring.registry import Registry
+from ..redis_client import redis_client
 from ..schemas.admin import (
     AdminLoginRequest,
     AdminLoginResponse,
@@ -47,6 +47,8 @@ from ..schemas.admin import (
     ShapExplanationOut,
     UserDetailOut,
 )
+from ..scoring import shap_explainer
+from ..scoring.registry import Registry
 from ..services import analyst_auth, case_mgmt, investigation_llm
 from ..services.policy import DEFAULT_POLICY, POLICY_REDIS_KEY, active_policy
 
@@ -82,6 +84,19 @@ def _event_out(row: RiskScore, action: str | None) -> EventOut:
     )
 
 
+def _actions(db: DbSession, rows: Sequence[RiskScore]) -> dict[uuid.UUID, str]:
+    """The action taken on each score. Joined by score, not by entity: a session is scored many
+    times and every one of those events has its own outcome."""
+    if not rows:
+        return {}
+    stmt = (
+        select(Decision)
+        .where(Decision.risk_score_id.in_([r.score_id for r in rows]))
+        .order_by(Decision.decided_at)
+    )
+    return {d.risk_score_id: d.action for d in db.scalars(stmt)}
+
+
 @router.get("/events", response_model=list[EventOut], dependencies=[_any_role])
 def list_events(
     band: str | None = None,
@@ -91,7 +106,7 @@ def list_events(
     db: DbSession = Depends(deps.get_db),
 ) -> list[EventOut]:
     # Shadow (challenger) rows are for offline comparison only -- the live SOC feed must
-    # never show them (Implementation.md Phase 12).
+    # never show them.
     stmt = (
         select(RiskScore)
         .where(RiskScore.is_shadow.is_(False))
@@ -106,16 +121,8 @@ def list_events(
         stmt = stmt.where(RiskScore.entity_type == entity_type)
     rows = db.scalars(stmt).all()
 
-    entity_ids = [r.entity_id for r in rows if r.entity_id is not None]
-    decisions = (
-        {
-            d.entity_id: d.action
-            for d in db.scalars(select(Decision).where(Decision.entity_id.in_(entity_ids)))
-        }
-        if entity_ids
-        else {}
-    )
-    return [_event_out(r, decisions.get(r.entity_id)) for r in rows]
+    actions = _actions(db, rows)
+    return [_event_out(r, actions.get(r.score_id)) for r in rows]
 
 
 @router.get("/users/{user_id}", response_model=UserDetailOut, dependencies=[_any_role])
@@ -136,6 +143,7 @@ def get_user_detail(user_id: str, db: DbSession = Depends(deps.get_db)) -> UserD
         .order_by(RiskScore.scored_at.desc())
         .limit(20)
     ).all()
+    recent_actions = _actions(db, recent)
     quarantined = db.scalar(
         select(func.count())
         .select_from(BehaviorSample)
@@ -157,7 +165,7 @@ def get_user_detail(user_id: str, db: DbSession = Depends(deps.get_db)) -> UserD
             }
             for d in devices
         ],
-        recent_events=[_event_out(r, None) for r in recent],
+        recent_events=[_event_out(r, recent_actions.get(r.score_id)) for r in recent],
         quarantined_samples=quarantined or 0,
     )
 
@@ -517,10 +525,16 @@ def factory_reset(db: DbSession = Depends(deps.get_db)) -> FactoryResetOut:
     After the wipe, sets system:seed_disabled in Redis so seed_demo.py skips
     user re-seeding on container restart — the next interaction must be Sign Up.
     """
+    if not settings.is_local:
+        raise HTTPException(status_code=403, detail="factory reset is disabled outside dev")
     table_list = ", ".join(_RESET_TABLES)
     db.execute(text(f"TRUNCATE {table_list} RESTART IDENTITY CASCADE"))
     db.commit()
+    # Model calibration belongs to the models, which survive the reset.
+    keep = {k: redis_client.get(k) for k in redis_client.scan_iter("calib:ae:population*")}
     redis_client.flushdb()
+    for key, value in keep.items():
+        redis_client.set(key, value)
     redis_client.set(POLICY_REDIS_KEY, json.dumps(DEFAULT_POLICY))
     redis_client.set("system:seed_disabled", "1")
     return FactoryResetOut(status="ok", tables_truncated=_RESET_TABLES, redis="flushed")

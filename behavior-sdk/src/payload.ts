@@ -28,7 +28,16 @@ function isPyFloat(x: unknown): x is PyFloat {
   return typeof x === "object" && x !== null && PYFLOAT in x;
 }
 
-function formatPyFloat(n: number): string {
+/** Python's `repr(float)` for the same double. Both languages print the shortest digits
+ * that round-trip, but Python switches to exponent notation below 1e-4 (and pads it to two
+ * digits) where JavaScript waits until 1e-7. A slow 0.00005 px/ms swipe is enough to hit
+ * the difference and make the gateway reject an honest signature. */
+export function formatPyFloat(n: number): string {
+  const abs = Math.abs(n);
+  if (abs !== 0 && (abs < 1e-4 || abs >= 1e16)) {
+    const [mantissa, exponent] = n.toExponential().split("e") as [string, string];
+    return `${mantissa}e${exponent[0]}${exponent.slice(1).padStart(2, "0")}`;
+  }
   return Number.isInteger(n) ? `${n}.0` : `${n}`;
 }
 
@@ -53,6 +62,7 @@ export function canonical(value: unknown): string {
     const keys = Object.keys(obj).sort();
     return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(obj[k])}`).join(",")}}`;
   }
+  if (typeof value === "number" && !Number.isInteger(value)) return formatPyFloat(value);
   return JSON.stringify(value);
 }
 
@@ -89,23 +99,27 @@ function buildCanonicalMetricsTree(p: UnsignedPayload): unknown {
   };
 }
 
-async function sha256Digest(input: string): Promise<ArrayBuffer> {
-  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-}
-
 function toHex(buf: ArrayBuffer): string {
   return Array.from(new Uint8Array(buf))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
-/** `key=sha256(signingSecret+nonce)`, `msg=nonce‖canonical(metrics)‖fingerprint‖ts` —
- * mirrors `gateway/app/services/integrity.py::compute_signature` exactly. */
-async function hmacSha256Hex(signingSecret: string, nonce: string, msg: string): Promise<string> {
-  const keyBytes = await sha256Digest(signingSecret + nonce);
-  const hmacKey = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", hmacKey, new TextEncoder().encode(msg));
-  return toHex(sig);
+function fromHex(hex: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16));
+}
+
+/** `msg = nonce‖canonical(metrics)‖fingerprint‖ts`, keyed with the one-time `signing_key`
+ * the gateway handed out together with the nonce (gateway/app/services/integrity.py). */
+async function hmacSha256Hex(signingKeyHex: string, msg: string): Promise<string> {
+  const hmacKey = await crypto.subtle.importKey(
+    "raw",
+    fromHex(signingKeyHex),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return toHex(await crypto.subtle.sign("HMAC", hmacKey, new TextEncoder().encode(msg)));
 }
 
 // Seeded from wall-clock epoch millis, not 0: the gateway's per-binding seq floor
@@ -122,24 +136,31 @@ export function resetSequence(): void {
   seqCounter = Math.max(seqCounter, Date.now());
 }
 
-export async function fetchNonce(apiBase: string): Promise<{ nonce: string; expiresAt: string }> {
+export interface IssuedNonce {
+  nonce: string;
+  /** Hex HMAC key, valid for this nonce only. */
+  signingKey: string;
+  expiresAt: string;
+}
+
+export async function fetchNonce(apiBase: string): Promise<IssuedNonce> {
   const res = await fetch(`${apiBase}/api/v1/auth/nonce`);
   if (!res.ok) {
     throw new Error(`fetchNonce failed: ${res.status} ${res.statusText}`);
   }
-  const body = (await res.json()) as { nonce: string; expires_at: string };
-  return { nonce: body.nonce, expiresAt: body.expires_at };
+  const body = (await res.json()) as { nonce: string; signing_key: string; expires_at: string };
+  return { nonce: body.nonce, signingKey: body.signing_key, expiresAt: body.expires_at };
 }
 
 export async function signPayload(
   partial: UnsignedPayload,
   nonce: string,
-  signingSecret: string,
+  signingKey: string,
 ): Promise<BehaviorPayload> {
   const ts = new Date().toISOString();
   const seq = ++seqCounter;
   const canonicalStr = canonical(buildCanonicalMetricsTree(partial));
   const msg = nonce + canonicalStr + partial.device.fingerprint + ts;
-  const integrity_sig = await hmacSha256Hex(signingSecret, nonce, msg);
+  const integrity_sig = await hmacSha256Hex(signingKey, msg);
   return { ...partial, nonce, seq, ts, integrity_sig };
 }

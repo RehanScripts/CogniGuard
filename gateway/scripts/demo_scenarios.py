@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
-"""CogniGuard Demo Scenario Runner.
+"""Runs the demo scenarios against a live gateway and checks each outcome.
 
-Handles the four scenarios that require HMAC-signed BehaviorPayloads or admin API
-access.  All other scenarios (happy path, cold-start, brute-force, step-up, factory
-reset) are driven via the web app / SOC dashboard — see the printed guide at the top.
+    python gateway/scripts/demo_scenarios.py              # all scenarios
+    python gateway/scripts/demo_scenarios.py --scenario hijack
+    docker compose exec gateway python -m scripts.demo_scenarios
 
-Usage (from the project root, with Docker stack running):
-    python gateway/scripts/demo_scenarios.py                    # print menu + run all
-    python gateway/scripts/demo_scenarios.py --scenario ato
-    python gateway/scripts/demo_scenarios.py --scenario replay
-    python gateway/scripts/demo_scenarios.py --scenario coercion
-    python gateway/scripts/demo_scenarios.py --scenario shap
-
-Requires only stdlib — no extra packages.
+Standard library only. It behaves like a third-party client: it knows no secret and signs
+telemetry with the one-time key that comes with each nonce. The gateway must run with
+APP_ENV=dev (one-time codes are read from the dev-only endpoint). Exits 1 if any outcome
+differs from what is documented.
 """
 
 from __future__ import annotations
@@ -20,485 +16,276 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
-import hmac as _hmac
+import hmac
 import json
+import random
 import sys
+import time
 import urllib.error
 import urllib.request
-from typing import Any
+import uuid
 
-# ── Config (must match .env / config.py) ─────────────────────────────────────
-BASE = "http://localhost:8000/api/v1"
-JWT_SECRET = "change_me_dev_only_super_secret"
+GENUINE, PASSWORD = "genuine", "Passw0rd!"
+KNOWN_DEVICE = "known-mumbai-device-001"
+ADMIN = {"email": "admin@cogniguard.dev", "password": "Passw0rd!"}
+MUMBAI, TALLINN = "19.07,72.87", "59.43,24.75"
 
-# Seeded personas (seed_demo.py)
-GENUINE_USER = "genuine"
-GENUINE_PASS = "Passw0rd!"
-GENUINE_FP = "known-mumbai-device-001"
-
-IMPOSTOR_FP = "impostor-tallinn-device-001"
-
-ADMIN_EMAIL = "admin@cogniguard.dev"
-ADMIN_PASS = "Passw0rd!"
-
-SCAMMER_VPA = "scammer@upi"
+_rng = random.Random(7)
+_base = "http://localhost:8000"
+_failures: list[str] = []
 
 
-# ── HTTP helpers ──────────────────────────────────────────────────────────────
+# ------------------------------------------------------------------------------- client
 
 
-def _http(method: str, path: str, body: dict | None = None, token: str | None = None) -> dict:
-    data = json.dumps(body).encode() if body else None
-    headers: dict[str, str] = {}
-    if data:
-        headers["Content-Type"] = "application/json"
+def call(method: str, path: str, body: dict | None = None, *, token=None, geo=None):
+    headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(f"{BASE}{path}", data=data, headers=headers, method=method)
+    if geo:
+        headers["X-Demo-Geo"] = geo
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"{_base}/api/v1{path}", data, headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return {"status": r.status, "body": json.loads(r.read().decode())}
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
-        try:
-            body_text = e.read().decode()
-            return {"status": e.code, "body": json.loads(body_text)}
-        except Exception:
-            return {"status": e.code, "body": {"detail": str(e)}}
+        return e.code, json.loads(e.read() or b"{}")
 
 
-def _get_nonce() -> str:
-    r = _http("GET", "/auth/nonce")
-    return r["body"]["nonce"]
+def typing(hold: float, flight: float, jitter: float, n: int = 24) -> list[dict]:
+    events, t = [], 0.0
+    for _ in range(n):
+        up = t + max(hold + _rng.uniform(-jitter, jitter) / 2, 20.0)
+        events.append({"key": "x", "down": round(t, 3), "up": round(up, 3)})
+        t = up + max(flight + _rng.uniform(-jitter, jitter), 10.0)
+    return events
 
 
-# ── HMAC / signing helpers (mirrors integrity.py exactly) ────────────────────
+def genuine_typing() -> list[dict]:
+    return typing(hold=80, flight=110, jitter=20)
 
 
-def _canonical_metrics(
-    channel: str,
-    source: str,
-    action_type: str,
-    derived: dict | None,
-    ae_err: float | None,
-    ae_ver: str | None,
-) -> str:
-    metrics: dict[str, Any] = {
-        "action": {"type": action_type},
-        "ae_model_version": ae_ver,
-        "ae_recon_error": ae_err,
-        "channel": channel,
+def stranger_typing() -> list[dict]:
+    return typing(hold=210, flight=430, jitter=260)
+
+
+_seq = 0
+
+
+def _next_seq() -> int:
+    """Epoch milliseconds, never repeating: the same convention as the capture SDKs."""
+    global _seq
+    _seq = max(_seq + 1, time.time_ns() // 1_000_000)
+    return _seq
+
+
+def telemetry(device: str, keys: list[dict], action: str = "LOGIN") -> dict:
+    issued = call("GET", "/auth/nonce")[1]
+    metrics = {
+        "channel": "web",
+        "source": "web_sdk",
+        "action": {"type": action},
+        "keystroke": {"events": keys, "field_id": "username"},
+        "mouse": None,
+        "touch": None,
+        "derived_features": None,
+        "ae_recon_error": None,
+        "ae_model_version": None,
         "context": {
-            "correction_rate": 0.0,
-            "page": "",
+            "submitted_at": "",
+            "page": "demo",
             "pre_txn_dwell_ms": 0.0,
             "session_age_s": 0.0,
-            "submitted_at": "",
+            "correction_rate": 0.0,
         },
-        "derived_features": derived,
-        "keystroke": None,
-        "mouse": None,
-        "source": source,
-        "touch": None,
     }
-    return json.dumps(metrics, sort_keys=True, separators=(",", ":"))
-
-
-def _sign(nonce: str, canonical: str, fingerprint: str, ts: str) -> str:
-    key = hashlib.sha256((JWT_SECRET + nonce).encode()).digest()
-    msg = (nonce + canonical + fingerprint + ts).encode()
-    return _hmac.new(key, msg, hashlib.sha256).hexdigest()
-
-
-def _behavior(
-    nonce: str,
-    seq: int,
-    fingerprint: str,
-    channel: str = "mobile",
-    source: str = "mobile_edge",
-    action_type: str = "LOGIN",
-    derived: dict | None = None,
-    ae_err: float | None = None,
-    ae_ver: str | None = "demo-v1",
-) -> dict:
     ts = dt.datetime.now(dt.timezone.utc).isoformat()
-    canonical = _canonical_metrics(channel, source, action_type, derived, ae_err, ae_ver)
-    sig = _sign(nonce, canonical, fingerprint, ts)
+    canonical = json.dumps(metrics, sort_keys=True, separators=(",", ":"))
+    message = issued["nonce"] + canonical + device + ts
+    signature = hmac.new(bytes.fromhex(issued["signing_key"]), message.encode(), hashlib.sha256)
     return {
-        "channel": channel,
-        "source": source,
-        "nonce": nonce,
-        "seq": seq,
+        **metrics,
+        "nonce": issued["nonce"],
+        "seq": _next_seq(),
         "ts": ts,
-        "integrity_sig": sig,
-        "device": {
-            "fingerprint": fingerprint,
-            "ua": "demo-runner/1.0",
-            "screen": "1920x1080",
-            "timezone": "Asia/Kolkata",
-            "language": "en-IN",
-            "platform": channel,
-            "is_rooted": False,
-            "is_emulator": False,
-        },
-        "action": {"type": action_type},
-        "keystroke": None,
-        "mouse": None,
-        "touch": None,
-        "derived_features": derived,
-        "ae_recon_error": ae_err,
-        "ae_model_version": ae_ver,
-        "context": {
-            "submitted_at": "",
-            "page": "",
-            "pre_txn_dwell_ms": 0.0,
-            "session_age_s": 0.0,
-            "correction_rate": 0.0,
-        },
+        "integrity_sig": signature.hexdigest(),
+        "device": {"fingerprint": device, "ua": "demo-runner", "platform": "web"},
     }
 
 
-# ── Scenario helpers ──────────────────────────────────────────────────────────
+def login(user: str, device: str, keys: list[dict], *, geo: str | None = MUMBAI):
+    body = {"username": user, "password": PASSWORD, "behavior": telemetry(device, keys)}
+    return call("POST", "/auth/login", body, geo=geo)
 
 
-def _genuine_login(seq: int = 1) -> dict:
-    """Login as `genuine` with known device + low AE error (genuine behavior)."""
-    nonce = _get_nonce()
-    return _http(
-        "POST",
-        "/auth/login",
-        {
-            "username": GENUINE_USER,
-            "password": GENUINE_PASS,
-            "behavior": _behavior(
-                nonce,
-                seq,
-                GENUINE_FP,
-                ae_err=0.04,  # very low reconstruction error → genuine
-                derived={
-                    "typing_speed": 4.5,
-                    "key_latency_avg": 110.0,
-                    "typing_rhythm_std": 12.0,
-                    "hold_time_avg": 80.0,
-                    "swipe_velocity_norm": 0.6,
-                    "mouse_velocity_mean": 0.8,
-                },
-            ),
-        },
-    )
+def one_time_code(challenge_id: str) -> str:
+    status, body = call("GET", f"/dev/otp/{challenge_id}")
+    if status != 200:
+        sys.exit("Cannot read the one-time code: run the gateway with APP_ENV=dev.")
+    return body["otp"]
 
 
-def _admin_token() -> str:
-    r = _http("POST", "/admin/login", {"email": ADMIN_EMAIL, "password": ADMIN_PASS})
-    if r["status"] != 200:
-        print(f"  [!] Admin login failed: {r}")
-        sys.exit(1)
-    return r["body"]["access_token"]
+def session(user: str, device: str, keys: list[dict]) -> str:
+    """Log in, answering a step-up challenge if there is one."""
+    _, body = login(user, device, keys)
+    if body["action"] == "verify":
+        challenge = body["step_up"]["challenge_id"]
+        answer = {"challenge_id": challenge, "otp_or_assertion": one_time_code(challenge)}
+        _, body = call("POST", "/auth/step-up/verify", answer)
+    if not body.get("session_token"):
+        sys.exit(f"Could not log in as {user}: {json.dumps(body)[:300]}")
+    return body["session_token"]
 
 
-def _banner(title: str) -> None:
-    print(f"\n{'='*60}")
-    print(f"  {title}")
-    print("=" * 60)
+def codes(body: dict) -> set[str]:
+    return {c["code"] for c in body.get("reason_codes", [])}
 
 
-def _show(label: str, r: dict) -> None:
-    b = r["body"]
-    print(f"\n  HTTP {r['status']}")
-    for key in (
-        "action",
-        "risk_score",
-        "risk_band",
-        "reason_codes",
-        "amplifiers",
-        "integrity",
-        "degraded_mode",
-        "behavior_score_source",
-        "model_version",
-    ):
-        if key in b:
-            print(f"  {key}: {b[key]}")
-    print(f"\n  Raw body → {json.dumps(b, indent=2)[:800]}")
+# ------------------------------------------------------------------------------- output
 
 
-# ── Scenarios ─────────────────────────────────────────────────────────────────
-
-
-def scenario_ato() -> None:
-    """Account Takeover: impostor uses stolen creds from unrecognised device."""
-    _banner("SCENARIO 2 — Account Takeover (ATO)")
-    print("""
-  Attacker has stolen `genuine`'s password but uses their own device.
-  The impostor fingerprint is NOT in `user:*:known_devices` (by design — seed_demo
-  deliberately omits it).  The on-device AE reconstruction error is very high (0.92)
-  — different typing rhythm / touch cadence.
-
-  Expected:
-    → action: block (or verify at very_high band ≥85)
-    → reason_codes: NEW_DEVICE, (possibly) BEHAVIOR_ANOMALY / HIGH_AE_ERROR
-    → behavior_score_source: ae  (or fallback to if / degraded_mode if no model)
-""")
-    nonce = _get_nonce()
-    r = _http(
-        "POST",
-        "/auth/login",
-        {
-            "username": GENUINE_USER,
-            "password": GENUINE_PASS,
-            "behavior": _behavior(
-                nonce,
-                seq=1,
-                fingerprint=IMPOSTOR_FP,
-                ae_err=0.92,  # high reconstruction error → anomalous behaviour
-                derived={
-                    "typing_speed": 9.1,  # 2× faster than genuine baseline (4.5)
-                    "key_latency_avg": 44.0,  # erratic — much faster than baseline (110ms)
-                    "typing_rhythm_std": 2.1,  # suspiciously machine-like (baseline 12.0)
-                    "hold_time_avg": 38.0,  # half the genuine 80ms
-                    "swipe_velocity_norm": 1.4,  # aggressive swipes (baseline 0.6)
-                    "mouse_velocity_mean": 2.2,  # baseline 0.8
-                },
-            ),
-        },
-    )
-    _show("ATO login result", r)
-    print("""
-  SOC Dashboard → Live Events:
-    • Row with entity_type=login, risk_band=high/very_high, action=block/verify
-    • Reason codes panel shows NEW_DEVICE
-    • Behavior score source: ae (high reconstruction error)
-    • Open case row → SHAP tab → "Explain Score" for AI analysis
-""")
-
-
-def scenario_replay() -> None:
-    """Replay attack: second request re-uses the same nonce — must be rejected."""
-    _banner("SCENARIO 6 — Replay Attack (Nonce Reuse)")
-    print("""
-  Simulate a RAT/MITM that captures a signed telemetry payload and replays it.
-  The gateway consumes the nonce on first use; the second request with the same
-  nonce must return INTEGRITY_REJECT (NONCE_INVALID).
-
-  Expected:
-    • Request 1: HTTP 200 / 403  (scored normally — allow / block / verify)
-    • Request 2: HTTP 403, integrity=INTEGRITY_REJECT, action=block
-""")
-    nonce = _get_nonce()
-    behavior = _behavior(nonce, seq=1, fingerprint=GENUINE_FP, ae_err=0.04)
-
-    print("\n  → Sending first request (nonce is valid)…")
-    r1 = _http(
-        "POST",
-        "/auth/login",
-        {
-            "username": GENUINE_USER,
-            "password": GENUINE_PASS,
-            "behavior": behavior,
-        },
-    )
-    _show("Request 1", r1)
-
-    print("\n  → Re-sending SAME nonce (replay attempt)…")
-    r2 = _http(
-        "POST",
-        "/auth/login",
-        {
-            "username": GENUINE_USER,
-            "password": GENUINE_PASS,
-            "behavior": behavior,  # identical payload — nonce already consumed
-        },
-    )
-    _show("Request 2 (replay)", r2)
-
-    ok = r2.get("status") in (400, 403) or r2["body"].get("integrity") == "INTEGRITY_REJECT"
-    print(f"\n  Replay rejection: {'✅ PASS' if ok else '❌ FAIL'}")
-    print("""
-  SOC Dashboard → Live Events:
-    • Two rows for the same session; second has integrity=INTEGRITY_REJECT
-    • Reason codes: NONCE_INVALID on the blocked row
-""")
-
-
-def scenario_coercion() -> None:
-    """APP Fraud / coercion: genuine user + new payee + amount 25× avg → amplifiers fire."""
-    _banner("SCENARIO 3 — Coercion / APP Fraud (Digital Arrest)")
-    print("""
-  Genuine user is socially-engineered (\"digital arrest\" scam) into sending ₹50,000
-  to `scammer@upi` — a beneficiary added only 40 minutes ago (seeded by seed_demo).
-
-  The behavior is normal (same typing rhythm), so behavior_score is LOW.
-  The TRANSACTION CONTEXT triggers amplifiers:
-    • NEW_BENEF_HIGHVAL  ×1.5  (new payee AND amount 25× 30-day avg of ₹2,000)
-    • DRAIN              ×1.3  (near account limit)
-
-  Expected:
-    → login:   action=allow, risk_band=low
-    → payment: action=verify (or block), risk_band=high/very_high
-    → amplifiers: NEW_BENEF_HIGHVAL, DRAIN
-    → txn_controls: manual_amount=true, coercion_check=true
-""")
-
-    # Step 1 — normal genuine login
-    print("  Step 1: genuine login with known device…")
-    r_login = _genuine_login(seq=1)
-    _show("Login result", r_login)
-    token = r_login["body"].get("session_token")
-    if not token:
-        print(
-            "  [!] Login did not return session_token — action was:", r_login["body"].get("action")
-        )
-        print("      If action=verify, complete OTP via: POST /auth/step-up/verify")
-        print("      Then re-run — or use the web app for this scenario.")
-        return
-
-    # Step 2 — payment to scammer with genuine behaviour
-    print("\n  Step 2: transfer ₹50,000 to scammer@upi…")
-    nonce2 = _get_nonce()
-    r_pay = _http(
-        "POST",
-        "/payment/score",
-        {
-            "amount": 50000.0,
-            "beneficiary_vpa": SCAMMER_VPA,
-            "transfer_type": "UPI",
-            "channel": "mobile",
-            "behavior": _behavior(
-                nonce2,
-                seq=2,
-                fingerprint=GENUINE_FP,
-                action_type="TRANSFER",
-                ae_err=0.04,  # still genuine behavior
-                derived={
-                    "typing_speed": 4.5,
-                    "key_latency_avg": 110.0,
-                    "typing_rhythm_std": 12.0,
-                    "hold_time_avg": 80.0,
-                    "swipe_velocity_norm": 0.6,
-                    "mouse_velocity_mean": 0.8,
-                },
-            ),
-        },
-        token=token,
-    )
-    _show("Payment result", r_pay)
-    print("""
-  SOC Dashboard → Live Events:
-    • Payment row: entity_type=transaction, amplifiers=NEW_BENEF_HIGHVAL/DRAIN
-    • Amplifier Badges component lights up
-    • Reason codes: NEW_BENEF_HIGHVAL, DRAIN
-    • txn_controls.manual_amount + coercion_check = true
-    • Trust Panel still shows high — BEHAVIOR is fine; TRANSACTION CONTEXT is the risk
-""")
-
-
-def scenario_shap() -> None:
-    """Analyst SHAP + Groq explain — admin fetches the latest scored event."""
-    _banner("SCENARIO 8 — SHAP + Groq AI Explain (SOC workflow)")
-    print("""
-  Admin gets the latest risk_score row and triggers the SHAP + Groq explanation.
-  This is the off-hot-path analyst tool (CLAUDE.md invariant 16).
-
-  If GROQ_API_KEY is set in .env, the response includes ai_explanation.
-  Otherwise it gracefully returns SHAP values only.
-""")
-    admin_tok = _admin_token()
-
-    # Get latest event
-    r_events = _http("GET", "/admin/events?limit=5", token=admin_tok)
-    events = r_events["body"]
-    if not events:
-        print("  [!] No scored events found. Run another scenario first.")
-        return
-
-    latest = events[0]
-    score_id = latest.get("score_id")
-    print(f"  Using latest score_id: {score_id}")
+def show(body: dict) -> None:
     print(
-        f"  entity_type={latest.get('entity_type')}, action={latest.get('action')}, "
-        f"risk_band={latest.get('risk_band')}, score={latest.get('final_risk_score')}"
+        f"    -> {body.get('action')}  band={body.get('risk_band')}  "
+        f"score={body.get('risk_score')}  behaviour={body.get('behavior_score_source')}"
     )
+    if codes(body):
+        print(f"       reasons: {', '.join(sorted(codes(body)))}")
+    for amp in body.get("amplifiers") or []:
+        print(f"       amplifier: {amp['code']} x{amp['multiplier']} ({amp['detail']})")
 
-    print("\n  Triggering SHAP explanation…")
-    r_shap = _http("POST", f"/admin/explain/{score_id}", token=admin_tok)
-    body = r_shap["body"]
-    print(f"\n  HTTP {r_shap['status']}")
-    print(f"  model_version: {body.get('model_version')}")
-    print(f"  top_features ({len(body.get('top_features', []))} features):")
+
+def check(what: str, ok: bool) -> None:
+    print(f"    [{'PASS' if ok else 'FAIL'}] {what}")
+    if not ok:
+        _failures.append(what)
+
+
+# ---------------------------------------------------------------------------- scenarios
+
+
+def genuine() -> None:
+    """Genuine customer: known device, usual city, usual rhythm"""
+    status, body = login(GENUINE, KNOWN_DEVICE, genuine_typing())
+    show(body)
+    check("signs straight in", status == 200 and body["action"] == "allow")
+    check("risk band is low", body["risk_band"] == "low")
+
+
+def takeover() -> None:
+    """Account takeover: right password, but a new device, a new country and a stranger's typing"""
+    _, body = login(GENUINE, f"attacker-{uuid.uuid4()}", stranger_typing(), geo=TALLINN)
+    show(body)
+    check("no session without a step-up", body["action"] != "allow" and not body["session_token"])
+    check("NEW_DEVICE and GEO_CHANGE are reported", {"NEW_DEVICE", "GEO_CHANGE"} <= codes(body))
+
+
+def coercion() -> None:
+    """APP fraud: the real customer is talked into sending Rs 50,000 to a 40-minute-old payee"""
+    token = session(GENUINE, KNOWN_DEVICE, genuine_typing())
+    behavior = telemetry(KNOWN_DEVICE, genuine_typing(), "TRANSFER")
+    transfer = {
+        "amount": 50000,
+        "beneficiary_vpa": "scammer@upi",
+        "transfer_type": "UPI",
+        "channel": "web",
+        "behavior": behavior,
+    }
+    _, body = call("POST", "/payment/score", transfer, token=token)
+    show(body)
+    controls = body.get("txn_controls") or {}
+    check("not allowed outright", body["action"] != "allow")
+    check("NEW_BENEF_HIGHVAL amplifier fired", "NEW_BENEF_HIGHVAL" in codes(body))
+    check("cooling-off period set", bool(controls.get("cooling_until")))
+    if body["action"] != "verify":
+        return
+
+    before = call("GET", "/banking/accounts", token=token)[1][0]["balance"]
+    challenge = body["step_up"]["challenge_id"]
+    answer = {"challenge_id": challenge, "otp_or_assertion": one_time_code(challenge)}
+    call("POST", "/payment/step-up/verify", answer, token=token)
+    latest = call("GET", "/banking/transactions?limit=1", token=token)[1][0]
+    after = call("GET", "/banking/accounts", token=token)[1][0]["balance"]
+    check("even with the right code the money is held", latest["status"] == "cooling")
+    check("balance untouched during the hold", before == after)
+    _, cancelled = call("POST", f"/payment/{latest['transaction_id']}/cancel", {}, token=token)
+    check("the customer can still cancel", cancelled.get("status") == "cancelled")
+
+
+def replay() -> None:
+    """Replay: a captured, correctly signed login is sent a second time"""
+    captured = telemetry(f"replay-{uuid.uuid4()}", genuine_typing())
+    body = {"username": GENUINE, "password": PASSWORD, "behavior": captured}
+    first, _ = call("POST", "/auth/login", body)
+    second, rejected = call("POST", "/auth/login", body)
+    show(rejected)
+    check("first use is accepted", first == 200)
+    check("second use is refused", second == 400 and "NONCE_INVALID" in codes(rejected))
+
+
+def hijack() -> None:
+    """Session hijack: someone else takes over the keyboard of a logged-in, enrolled customer"""
+    user, device = f"demo-{uuid.uuid4().hex[:8]}", f"device-{uuid.uuid4()}"
+    account = {"username": user, "password": PASSWORD}
+    _, created = call("POST", "/auth/register", account)
+    challenge = created["challenge_id"]
+    confirm = {"challenge_id": challenge, "otp_code": one_time_code(challenge)}
+    call("POST", "/auth/register/verify-email", confirm)
+    call("POST", "/auth/consent", {**account, "action": "GRANT"})
+    token = ""
+    for _ in range(10):
+        token = session(user, device, genuine_typing())
+    print("    10 logins done, typing profile enrolled")
+
+    _, mine = call("POST", "/behavior/ingest", telemetry(device, genuine_typing()), token=token)
+    show(mine)
+    check("the customer keeps working undisturbed", mine["action"] == "allow")
+    _, theirs = call("POST", "/behavior/ingest", telemetry(device, stranger_typing()), token=token)
+    show(theirs)
+    check("the takeover is recognised", bool(theirs.get("reauth")))
+    status, _ = call("GET", "/banking/accounts", token=token)
+    check("the session is dead", status == 401)
+
+
+def explain() -> None:
+    """Analyst view: which features drove the latest payment score"""
+    _, admin = call("POST", "/admin/login", ADMIN)
+    token = admin["token"]
+    _, events = call("GET", "/admin/events?limit=50", token=token)
+    payment = next((e for e in events if e.get("entity_type") == "transaction"), None)
+    if payment is None:
+        print("    no payments scored yet; run the coercion scenario first")
+        return
+    status, body = call("POST", f"/admin/explain/{payment['score_id']}", {}, token=token)
     for f in body.get("top_features", [])[:5]:
-        print(
-            f"    {f['feature']:30s}  SHAP={f['shap_value']:+.4f}"
-            + (f"  val={f['feature_value']:.3f}" if f.get("feature_value") is not None else "")
-        )
-
-    ai = body.get("ai_explanation")
-    if ai:
-        print(f"\n  AI Analysis (Groq):\n  {'─'*50}")
-        for line in ai.split(". "):
-            print(f"  {line.strip()}.")
-        print(f"  {'─'*50}")
-    else:
-        print("\n  ai_explanation: (none — set GROQ_API_KEY in .env to enable)")
-
-    print("""
-  SOC Dashboard:
-    • Open any event row → CaseDrawer → SHAP tab → click "Explain Score"
-    • The bar chart shows SHAP values; the AI Analysis block shows the Groq narrative
-""")
+        print(f"       {f['feature']:20s} {f['shap_value']:+.3f}")
+    check("explanation returned", status == 200 and bool(body.get("top_features")))
 
 
-# ── Entry point ───────────────────────────────────────────────────────────────
-
-SCENARIOS = {
-    "ato": scenario_ato,
-    "replay": scenario_replay,
-    "coercion": scenario_coercion,
-    "shap": scenario_shap,
-}
+SCENARIOS = {f.__name__: f for f in (genuine, takeover, coercion, explain, replay, hijack)}
 
 
-def main() -> None:
-    print("""
-╔══════════════════════════════════════════════════════════════╗
-║          CogniGuard — Demo Scenario Runner                   ║
-║  Gateway: http://localhost:8000                              ║
-║  Web App: http://localhost:5173                              ║
-║  SOC Dashboard: http://localhost:5174                        ║
-╠══════════════════════════════════════════════════════════════╣
-║  UI Scenarios (use web app / Android / SOC dashboard):       ║
-║    1. Happy Path         web app → genuine/Passw0rd!         ║
-║    4. Cold Start         web app → register new user         ║
-║    5. Brute Force        web app → 5× wrong password         ║
-║    7. Step-Up OTP        web app → verify challenge          ║
-║    9. Factory Reset      SOC dashboard → Governance tab      ║
-║   10. Android Flow       Android app → full session          ║
-║                                                              ║
-║  API Scenarios (this script):                                ║
-║    2. ATO Login          --scenario ato                      ║
-║    3. Coercion Payment   --scenario coercion                 ║
-║    6. Replay Attack      --scenario replay                   ║
-║    8. SHAP + Groq Explain --scenario shap                    ║
-╚══════════════════════════════════════════════════════════════╝
-""")
+def main() -> int:
+    global _base
+    parser = argparse.ArgumentParser(description="CogniGuard demo scenarios")
+    parser.add_argument("--scenario", choices=[*SCENARIOS, "all"], default="all")
+    parser.add_argument("--base", default=_base, help="gateway URL (default: %(default)s)")
+    args = parser.parse_args()
+    _base = args.base.rstrip("/")
+    try:
+        call("GET", "/auth/nonce")
+    except urllib.error.URLError as e:
+        print(f"No gateway at {_base} ({e.reason}). Start the stack first: docker compose up -d")
+        return 1
 
-    ap = argparse.ArgumentParser(description="CogniGuard demo runner")
-    ap.add_argument(
-        "--scenario",
-        default="all",
-        choices=[*SCENARIOS, "all"],
-        help="Which scenario to run (default: all)",
-    )
-    ap.add_argument("--base", default=BASE, help="Gateway base URL")
-    args = ap.parse_args()
-
-    global BASE
-    BASE = args.base
-
-    if args.scenario == "all":
-        for name, fn in SCENARIOS.items():
-            fn()
-            input("\n  [Press Enter to continue to next scenario…]")
-    else:
-        SCENARIOS[args.scenario]()
+    chosen = SCENARIOS.values() if args.scenario == "all" else [SCENARIOS[args.scenario]]
+    for i, scenario in enumerate(chosen, 1):
+        print(f"\n{i}. {scenario.__doc__}")
+        scenario()
+    print(f"\n{'All checks passed.' if not _failures else f'{len(_failures)} check(s) FAILED.'}")
+    return 1 if _failures else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

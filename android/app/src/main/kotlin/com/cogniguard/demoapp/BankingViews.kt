@@ -74,7 +74,7 @@ object BankingViews {
 
     fun addDivider(context: Context, container: LinearLayout) {
         val divider = View(context)
-        divider.setBackgroundColor(ContextCompat.getColor(context, R.color.cbi_divider))
+        divider.setBackgroundColor(ContextCompat.getColor(context, R.color.bank_divider))
         val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 1))
         params.topMargin = dp(context, 10)
         params.bottomMargin = dp(context, 10)
@@ -114,7 +114,7 @@ object BankingViews {
     /** A rounded pill status badge (reference parity: light-tint background + colored
      * bold text, instead of a plain colored label). */
     private fun pillBadge(context: Context, text: String, isGood: Boolean): TextView {
-        val pill = textView(context, text, 11f, if (isGood) R.color.success_green else R.color.cbi_neutral, bold = true)
+        val pill = textView(context, text, 11f, if (isGood) R.color.success_green else R.color.bank_neutral, bold = true)
         pill.setBackgroundResource(if (isGood) R.drawable.bg_pill_badge_success else R.drawable.bg_pill_badge_muted)
         pill.setPadding(dp(context, 10), dp(context, 4), dp(context, 10), dp(context, 4))
         return pill
@@ -143,20 +143,20 @@ object BankingViews {
         val textColumn = LinearLayout(context)
         textColumn.orientation = LinearLayout.VERTICAL
         textColumn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        textColumn.addView(textView(context, name, 14f, R.color.cbi_text, bold = true))
+        textColumn.addView(textView(context, name, 14f, R.color.bank_text, bold = true))
         val sub =
             textView(
                 context,
                 "${safeOptString(txn, "transfer_type", "--")} · ${safeOptString(txn, "status", "--")} · ${formatDateTime(safeOptStringOrNull(txn, "initiated_at"))}",
                 12f,
-                R.color.cbi_text_muted,
+                R.color.bank_text_muted,
             )
         val subParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         subParams.topMargin = dp(context, 2)
         sub.layoutParams = subParams
         textColumn.addView(sub)
 
-        val amount = textView(context, formatInr(txn.optDouble("amount").takeIf { !it.isNaN() }, safeOptStringOrNull(txn, "currency")), 15f, R.color.cbi_text, bold = true)
+        val amount = textView(context, formatInr(txn.optDouble("amount").takeIf { !it.isNaN() }, safeOptStringOrNull(txn, "currency")), 15f, R.color.bank_text, bold = true)
         val amountParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         amountParams.marginStart = dp(context, 8)
         amount.layoutParams = amountParams
@@ -180,8 +180,8 @@ object BankingViews {
         val textColumn = LinearLayout(context)
         textColumn.orientation = LinearLayout.VERTICAL
         textColumn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        textColumn.addView(textView(context, name, 14f, R.color.cbi_text, bold = true))
-        textColumn.addView(textView(context, safeOptString(beneficiary, "masked_account_number", "--"), 12f, R.color.cbi_text_muted))
+        textColumn.addView(textView(context, name, 14f, R.color.bank_text, bold = true))
+        textColumn.addView(textView(context, safeOptString(beneficiary, "masked_account_number", "--"), 12f, R.color.bank_text_muted))
 
         val status = pillBadge(context, if (verified) "Verified" else "Unverified", verified)
         val statusParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -197,7 +197,7 @@ object BankingViews {
     /** A single qualitative status line for [SecurityCenterActivity] -- an icon chip +
      * label + pill status badge. Deliberately takes no numeric score: callers pass an
      * already customer-facing phrase ("Trusted" / "Verified" / "Calibrating"), never a
-     * raw model score (CLAUDE.md: no model names/raw scores on the customer surface). */
+     * raw model score. */
     fun addStatusRow(context: Context, container: LinearLayout, label: String, status: String, isGood: Boolean) {
         val row = rowContainer(context)
 
@@ -206,7 +206,7 @@ object BankingViews {
         val icon = avatarCircle(context, if (isGood) "✓" else "…", if (isGood) R.drawable.bg_badge_circle_success else R.drawable.bg_badge_circle_neutral, sizeDp = 32)
         icon.layoutParams = iconParams
 
-        val labelView = textView(context, label, 14f, R.color.cbi_text)
+        val labelView = textView(context, label, 14f, R.color.bank_text)
         labelView.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
         val statusView = pillBadge(context, status, isGood)
@@ -242,7 +242,7 @@ object BankingViews {
         val avatar = avatarCircle(context, label.take(1).uppercase(), if (trusted) R.drawable.bg_badge_circle_success else R.drawable.bg_badge_circle_neutral)
         avatar.layoutParams = avatarParams
 
-        val labelView = textView(context, label, 14f, R.color.cbi_text)
+        val labelView = textView(context, label, 14f, R.color.bank_text)
         labelView.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
         val status = pillBadge(context, if (trusted) "Trusted" else "Not trusted", trusted)
@@ -292,9 +292,9 @@ object BankingViews {
         val textCol = LinearLayout(context)
         textCol.orientation = LinearLayout.VERTICAL
         textCol.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        textCol.addView(textView(context, label, 14f, R.color.cbi_text))
+        textCol.addView(textView(context, label, 14f, R.color.bank_text))
         val loc = safeOptString(session, "location").ifBlank { "--" }
-        textCol.addView(textView(context, loc, 12f, R.color.cbi_text_muted))
+        textCol.addView(textView(context, loc, 12f, R.color.bank_text_muted))
 
         row.addView(avatar)
         row.addView(textCol)
@@ -317,7 +317,7 @@ object BankingViews {
         val btn = Button(context)
         btn.text = label
         btn.textSize = 12f
-        btn.setTextColor(if (isDestructive) Color.parseColor("#DC2626") else ContextCompat.getColor(context, R.color.cbi_primary))
+        btn.setTextColor(if (isDestructive) Color.parseColor("#DC2626") else ContextCompat.getColor(context, R.color.bank_primary))
         btn.setBackgroundResource(R.drawable.bg_pill_badge_muted)
         val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 32))
         params.topMargin = dp(context, 6)
@@ -354,7 +354,7 @@ object BankingViews {
         badge.gravity = Gravity.CENTER
         badge.layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48))
 
-        val labelView = textView(context, label, 12f, R.color.cbi_text)
+        val labelView = textView(context, label, 12f, R.color.bank_text)
         labelView.gravity = Gravity.CENTER_HORIZONTAL
         val labelParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         labelParams.topMargin = dp(context, 6)

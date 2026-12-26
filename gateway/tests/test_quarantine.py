@@ -1,4 +1,4 @@
-"""Phase 9 acceptance check (Implementation.md lines 559-567): quarantine promotion --
+"""Quarantine promotion --
 a clean-window sample promotes (`accepted=True`), a sample with a `high`/`very_high`
 `RiskScore` inside its window discards.
 """

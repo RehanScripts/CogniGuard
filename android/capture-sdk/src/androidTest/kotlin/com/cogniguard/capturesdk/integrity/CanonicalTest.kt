@@ -11,7 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Implementation.md Phase 18 acceptance check: `canonical_metrics()` output for the
+/** `canonical_metrics()` output for the
  * golden mobile payload matches the shared fixture string exactly -- same vector
  * `gateway/tests/test_integrity_mobile.py` and `behavior-sdk/src/payload.test.ts`
  * assert against. */

@@ -1,4 +1,4 @@
-"""Kafka event production (Architecture §4.2 / §6).
+"""Kafka event production.
 
 The gateway produces input events on every request so the Flink feature engine has a
 stream, and emits the risk_scores / decisions output topics for the dashboard. All
@@ -44,6 +44,7 @@ def build_login_event(
     is_vpn: bool = False,
     geo_lat: float | None = None,
     geo_lon: float | None = None,
+    decision: str = "allow",
     ts: str | None = None,
 ) -> dict:
     return LoginEventMsg(
@@ -55,6 +56,7 @@ def build_login_event(
         is_vpn=is_vpn,
         geo_lat=geo_lat,
         geo_lon=geo_lon,
+        decision=decision,
         ts=ts or _now_iso(),
     ).model_dump()
 
@@ -77,6 +79,7 @@ def build_behavior_event(
     touch_pressure_avg: float = 0.0,
     acceleration_variance: float = 0.0,
     mouse_velocity_mean: float = 0.0,
+    trusted: bool = True,
     ts: str | None = None,
 ) -> dict:
     return BehaviorEvent(
@@ -92,6 +95,7 @@ def build_behavior_event(
         touch_pressure_avg=touch_pressure_avg,
         acceleration_variance=acceleration_variance,
         mouse_velocity_mean=mouse_velocity_mean,
+        trusted=trusted,
         ts=ts or _now_iso(),
     ).model_dump()
 

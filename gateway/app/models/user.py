@@ -25,7 +25,7 @@ class User(Base):
     kyc_level: Mapped[str | None] = mapped_column(String(16))
     baseline_risk_tier: Mapped[str | None] = mapped_column(String(8))  # low|medium|high
 
-    # DPDP consent (NFR-9)
+    # DPDP consent
     is_minor: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     consent_status: Mapped[str] = mapped_column(
         String(12), nullable=False, server_default=text("'NONE'")

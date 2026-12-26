@@ -1,9 +1,8 @@
-"""Track A: IP/device brute-force counters + escalation (CLAUDE.md "two-track lockout"
-invariant -- lock the offending IP/device, NEVER the account). Counters/locks live in
-Redis per Architecture §4.1: `fail:ip:{ip}` / `fail:device:{fp}` (TTL window),
+"""Track A: IP/device brute-force counters + escalation. Counters/locks live in
+Redis: `fail:ip:{ip}` / `fail:device:{fp}` (TTL window),
 `lock:ip:{ip}` / `lock:device:{fp}`, `bruteforce:asn:{asn}` (distributed detection).
 Escalation thresholds come from the active policy's `hardening` block -- never
-hardcoded (CLAUDE.md invariant 6).
+hardcoded.
 """
 
 from __future__ import annotations

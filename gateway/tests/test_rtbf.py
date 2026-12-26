@@ -1,4 +1,4 @@
-"""Phase 9 acceptance check (Implementation.md lines 559-567): RTBF cascading purge --
+"""RTBF cascading purge --
 a `WITHDRAWN` user's `BehaviorSample` rows + Redis baseline are hard-deleted, the audit
 trail is retained; `retention_expires_at` purges independent of consent status.
 """

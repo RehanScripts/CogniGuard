@@ -1,20 +1,20 @@
-"""FeatureBundle (internal model input) — Architecture §5.2.
+"""FeatureBundle (internal model input)
 
-Assembled from Redis online features + the inline payload (feature_reader, Phase 5).
-Scoring helpers (behavior_vector / xgb_features) are added in Phase 6.
+Assembled from Redis online features + the inline payload (feature_reader).
+Scoring helpers (behavior_vector / xgb_features) live on FeatureBundle.
 """
 
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .behavior import BehaviorPayload
-
-# Canonical column orders the saved model artifacts were fit on (training/, Phase 5) —
+# Canonical column orders the saved model artifacts were fit on (training/) —
 # imported rather than redefined so the live feature vector can never silently drift
 # from what's actually registered in model_registry.
 from training.train_isolation_forest import BEHAVIOR_COLUMNS
 from training.train_xgboost import FEATURE_COLUMNS
+
+from .behavior import BehaviorPayload
 
 
 class BehaviorFeatures(BaseModel):
@@ -72,14 +72,14 @@ class FeatureBundle(BaseModel):
     context: ContextFeatures = Field(default_factory=ContextFeatures)
     cold_start: bool = False  # no per-user profile/baseline yet → bias to verify
 
-    # AE plumbing (Implementation.md Phase 14) -- populated by feature_reader.read_bundle;
-    # consumed by Phase 15's stack.py, untouched by anything yet.
+    # AE plumbing -- populated by feature_reader.read_bundle;
+    # consumed by stack.py, untouched by anything yet.
     behavior_sequence: list[list[float]] | None = None  # (SEQ_LEN, N_FEATURES), web only
     behavior_sequence_mask: list[bool] | None = None  # True = real row, False = padding
     ae_recon_error: float | None = None  # mobile-only, device-computed
     ae_cold_start: bool = False  # too few real samples, or no calibration available yet
 
-    # Per-user identity verification (Implementation.md Phase 20-22). Populated by
+    # Per-user identity verification. Populated by
     # feature_reader from `behavior:{uid}:identity_baseline`. Typed `Any` to keep this
     # schema layer free of a `scoring` import (the parsed value is a
     # `scoring.identity.IdentityBaseline`); `enrolled` gates the identity Trust anchor.
@@ -91,15 +91,19 @@ class FeatureBundle(BaseModel):
     # automatically: 0 failures → medium, 1 → high, 2+ → very_high (demo and real).
     login_failure_count: int = 0
 
-    # Per-user risk baseline for adaptive band thresholds (UPGRADE_PLAN.md Phase B4).
+    # Per-user risk baseline for adaptive band thresholds.
     # Populated by feature_reader from `user:{uid}:risk_baseline` (EMA of clean sessions).
     # None when no clean-session history exists yet — stack.py falls back to global policy.
     risk_baseline: dict | None = None
 
-    # AE encoder embedding cosine similarity (Phase F4). Populated by feature_reader from
+    # AE encoder embedding cosine similarity. Populated by feature_reader from
     # `behavior:{uid}:embedding_sim` (written as a background task by embedding_store on
     # previous clean sessions; never blocks the hot path). None on cold-start.
     embedding_sim: float | None = None
+
+    def has_behavior_evidence(self) -> bool:
+        """False when the event carried no keystroke, pointer, touch or motion data."""
+        return self.ae_recon_error is not None or any(v != 0.0 for v in self.behavior_vector())
 
     def behavior_vector(self) -> list[float]:
         """9-dim vector in BEHAVIOR_COLUMNS order — matches the IsolationForest artifact."""
@@ -125,8 +129,9 @@ class FeatureBundle(BaseModel):
 
 class FeatureReadContext(BaseModel):
     """Input to `feature_reader.read_bundle` — the signed BehaviorPayload plus whatever
-    transaction/device/geo context the calling router (login/payment/behavior-ingest,
-    Phase 7/8) already has on hand. read_bundle resolves everything else from Redis."""
+    transaction/device/geo context the calling router (login/payment/behavior-ingest) already has
+    on hand. read_bundle resolves everything else from Redis.
+    """
 
     behavior: BehaviorPayload
     device_id: str | None = None
@@ -136,6 +141,6 @@ class FeatureReadContext(BaseModel):
     beneficiary_id: str | None = None
     vpn: bool = False
     asn: int | None = None
-    # Per-session AE sequence-buffer key (Implementation.md Phase 14). None for every
-    # caller today -- wiring real session ids through is Phase 15's job.
+    # Per-session AE sequence-buffer key. None for every
+    # caller today -- wiring real session ids through is job.
     session_id: str | None = None

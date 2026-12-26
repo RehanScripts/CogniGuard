@@ -1,17 +1,23 @@
-"""Telemetry integrity verification (NFR-5, CLAUDE.md invariant 11): single-use nonce +
+"""Telemetry integrity verification: single-use nonce +
 HMAC-SHA256 + monotonic seq + timestamp skew. Defeats capture-and-replay (RAT/MITM).
 
-Implementation.md line 499 (verbatim): `key = sha256(jwt_secret+nonce)`,
-`msg = nonce ‖ canonical(metrics) ‖ fingerprint ‖ ts`. `canonical(metrics)` isn't pinned
-down anywhere else in the docs (the behavior-sdk that would need to mirror this is
-Phase 10, not built yet) -- defined here, once, precisely: a sorted-key, no-whitespace
-JSON dump of every `BehaviorPayload` field that isn't itself part of the signature
-envelope (`nonce`/`seq`/`ts`/`integrity_sig`) or concatenated separately (`device`,
-whose `fingerprint` is the one part of it bound into the message).
+The client never holds a long-lived secret. `GET /auth/nonce` returns a single-use nonce
+together with `signing_key = sha256(integrity_secret + nonce)`, which is only good for that
+one nonce; the client signs `nonce || canonical(metrics) || fingerprint || ts` with it.
+
+What this does and does not buy: a captured payload cannot be replayed, edited or attached
+to another nonce. It does not prove the sender is an honest client, because anybody can ask
+for a nonce; that needs device-bound keys (see the KeyStore binding in `routers/mobile.py`).
+
+`canonical(metrics)` is a sorted-key, no-whitespace JSON dump of every `BehaviorPayload`
+field that isn't itself part of the signature envelope (`nonce`/`seq`/`ts`/
+`integrity_sig`) or concatenated separately (`device`, whose `fingerprint` is the one part
+of it bound into the message). The TypeScript and Kotlin SDKs reproduce it byte for byte;
+a shared golden vector pins all three.
 
 Seq monotonicity needs a persistent "last seq" the documented Redis key catalog
-(Architecture §4.1) doesn't enumerate -- `seq:{binding}` is this module's addition
-(same pattern as Phase 7's `policy:active`), keyed by whatever stable identity the
+ doesn't enumerate -- `seq:{binding}` is this module's addition
+(same pattern as `policy:active`), keyed by whatever stable identity the
 caller has at the time (device fingerprint pre-login, session_id once one exists).
 """
 
@@ -56,8 +62,13 @@ def canonical_metrics(payload: BehaviorPayload) -> str:
     return json.dumps(metrics, sort_keys=True, separators=(",", ":"))
 
 
+def signing_key(nonce: str) -> bytes:
+    """The one-time HMAC key for `nonce`, handed out (hex-encoded) alongside it."""
+    return hashlib.sha256((settings.integrity_secret + nonce).encode()).digest()
+
+
 def compute_signature(payload: BehaviorPayload) -> str:
-    key = hashlib.sha256((settings.jwt_secret + payload.nonce).encode()).digest()
+    key = signing_key(payload.nonce)
     msg = (
         payload.nonce + canonical_metrics(payload) + payload.device.fingerprint + payload.ts
     ).encode()
@@ -75,7 +86,7 @@ def verify(
     payload: BehaviorPayload, *, seq_binding: str, redis: Redis = _default_redis
 ) -> tuple[bool, IntegrityReason | None]:
     """On success, consumes the nonce (DEL) and advances the seq floor for `seq_binding`.
-    Order follows Implementation.md line 499 verbatim: nonce -> seq -> HMAC -> skew."""
+    Order: nonce -> seq -> HMAC -> skew."""
     nonce_key = _k_nonce(payload.nonce)
     if not redis.exists(nonce_key):
         return False, "NONCE_INVALID"
@@ -99,6 +110,9 @@ def verify(
     if abs((now - ts).total_seconds()) > settings.integrity_skew_s:
         return False, "TIMESTAMP_SKEW"
 
-    redis.delete(nonce_key)
+    # DEL reports how many keys it removed, so of two concurrent requests carrying the same
+    # nonce exactly one gets 1. The EXISTS above is only a cheap early exit.
+    if redis.delete(nonce_key) != 1:
+        return False, "NONCE_INVALID"
     redis.set(seq_key, payload.seq, ex=settings.nonce_ttl_s * 10)
     return True, None

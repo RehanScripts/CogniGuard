@@ -1,6 +1,6 @@
 """Device resolution: find-or-create `Device`/`UserDevice` rows from the signed
-`BehaviorPayload.device` block (Implementation.md Phase 8). The fingerprint hash itself
-is computed client-side (behavior-sdk, Phase 10) -- this module only resolves/persists
+`BehaviorPayload.device` block. The fingerprint hash itself
+is computed client-side (behavior-sdk) -- this module only resolves/persists
 the server-side record for a fingerprint string that's already been HMAC-verified by
 `integrity.py` before this is ever called.
 """

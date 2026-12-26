@@ -39,7 +39,7 @@ export default function AdminLogin() {
             <Shield className="h-7 w-7" />
           </div>
           <h1 className="font-headline text-2xl font-bold text-soc-text">CogniGuard SOC</h1>
-          <p className="mt-1 text-sm text-soc-muted">Central Bank of India · Fraud Operations</p>
+          <p className="mt-1 text-sm text-soc-muted">CogniBank (demo) · Fraud Operations</p>
         </div>
 
         {/* Card */}
@@ -91,7 +91,7 @@ export default function AdminLogin() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-lg bg-soc-primary py-2.5 text-sm font-bold text-white transition-all hover:bg-cbi-primary-dark active:scale-[0.98] disabled:opacity-60"
+              className="w-full rounded-lg bg-soc-primary py-2.5 text-sm font-bold text-white transition-all hover:bg-soc-primary-dark active:scale-[0.98] disabled:opacity-60"
             >
               {busy ? "Signing in…" : "Sign In"}
             </button>
@@ -99,7 +99,7 @@ export default function AdminLogin() {
         </div>
 
         <p className="mt-6 text-center text-xs text-soc-muted">
-          Restricted access · Central Bank of India Internal Systems
+          Fictional bank for demonstration purposes
         </p>
       </div>
     </div>

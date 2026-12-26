@@ -2,7 +2,7 @@
   "name": "@cogniguard/web-app",
   "version": "0.1.0",
   "private": true,
-  "description": "CogniGuard Internet Banking demo (Phase 11) -- login -> dashboard -> transfer with adaptive step-up and the transaction-fraud layer.",
+  "description": "CogniGuard Internet Banking demo -- login -> dashboard -> transfer with adaptive step-up and the transaction-fraud layer.",
   "type": "module",
   "scripts": {
     "dev": "vite --host",

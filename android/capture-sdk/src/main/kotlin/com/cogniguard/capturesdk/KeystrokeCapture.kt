@@ -6,15 +6,14 @@ import android.widget.EditText
 import com.cogniguard.capturesdk.model.KeyEvent
 
 /**
- * Inter-key timing capture via `TextWatcher` (Implementation.md Phase 18) -- Android's
+ * Inter-key timing capture via `TextWatcher` -- Android's
  * soft keyboard does not surface physical key-down/key-up events the way a web
  * `keydown`/`keyup` listener does, so (like most mobile biometric SDKs) this derives
  * timing from consecutive text-change callbacks instead: each character commit is one
  * `KeyEvent`, with `down`/`up` both the same callback's elapsed time (a soft keyboard
  * gives no separate physical press/release instants), and `key` is the same "x"
  * placeholder convention as the web SDK -- NEVER the real character; "Backspace"
- * tracked when the text shrinks (CLAUDE.md security rule: raw password keystroke
- * *content* is never captured, only timings).
+ * tracked when the text shrinks.
  *
  * Never sent raw -- `derivedFeatures()` folds this into the same `typing_speed`/
  * `key_latency_avg`/`typing_rhythm_std`/`hold_time_avg` dims

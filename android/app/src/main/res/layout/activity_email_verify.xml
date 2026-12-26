@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/cbi_surface"
+    android:background="@color/bank_surface"
     android:fillViewport="true">
 
     <LinearLayout
@@ -34,7 +34,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Verify Your Email"
-                android:textColor="@color/cbi_text"
+                android:textColor="@color/bank_text"
                 android:textSize="22sp"
                 android:textStyle="bold" />
 
@@ -45,7 +45,7 @@
                 android:layout_marginTop="8dp"
                 android:gravity="center"
                 android:text="We sent a 6-digit code to your email"
-                android:textColor="@color/cbi_text_muted"
+                android:textColor="@color/bank_text_muted"
                 android:textSize="13sp" />
 
             <TextView
@@ -54,7 +54,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text=""
-                android:textColor="@color/cbi_primary"
+                android:textColor="@color/bank_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -78,7 +78,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Enter OTP"
-                    android:textColor="@color/cbi_text_muted"
+                    android:textColor="@color/bank_text_muted"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:layout_marginBottom="8dp" />
@@ -92,9 +92,9 @@
                     app:boxCornerRadiusBottomStart="14dp"
                     app:boxCornerRadiusTopEnd="14dp"
                     app:boxCornerRadiusTopStart="14dp"
-                    app:boxStrokeColor="@color/cbi_primary"
+                    app:boxStrokeColor="@color/bank_primary"
                     app:startIconDrawable="@drawable/ic_lock"
-                    app:startIconTint="@color/cbi_text_muted">
+                    app:startIconTint="@color/bank_text_muted">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/otpInput"
@@ -122,7 +122,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:gravity="center"
-                    android:textColor="@color/cbi_accent"
+                    android:textColor="@color/bank_accent"
                     android:textSize="13sp" />
 
                 <TextView
@@ -131,7 +131,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:gravity="center"
-                    android:textColor="@color/cbi_text_muted"
+                    android:textColor="@color/bank_text_muted"
                     android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -144,7 +144,7 @@
             android:layout_marginTop="20dp"
             android:gravity="center"
             android:text="Didn't receive the code? Resend OTP"
-            android:textColor="@color/cbi_primary"
+            android:textColor="@color/bank_primary"
             android:textSize="13sp" />
 
         <!-- Back link -->
@@ -155,7 +155,7 @@
             android:layout_marginTop="8dp"
             android:gravity="center"
             android:text="Back to registration"
-            android:textColor="@color/cbi_text_muted"
+            android:textColor="@color/bank_text_muted"
             android:textSize="12sp"
             android:textStyle="italic" />
     </LinearLayout>

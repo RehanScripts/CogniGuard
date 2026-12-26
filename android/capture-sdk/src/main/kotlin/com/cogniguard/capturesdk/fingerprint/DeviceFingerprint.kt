@@ -10,8 +10,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Mirrors `behavior-sdk/src/fingerprint.ts::computeFingerprint` (Implementation.md
- * Phase 18) -- same `SHA-256(ua|screen|timezone|language|<entropy>)` shape, with
+ * Mirrors `behavior-sdk/src/fingerprint.ts::computeFingerprint` -- same `SHA-256(ua|screen|timezone|language|<entropy>)` shape, with
  * Android's `Settings.Secure.ANDROID_ID` standing in for the web canvas hash as the
  * "stable per-install entropy" component (a canvas fingerprint has no Android
  * equivalent; `ANDROID_ID` is the platform's own stable-per-install identifier).

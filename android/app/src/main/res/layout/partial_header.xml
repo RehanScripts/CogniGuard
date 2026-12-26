@@ -6,7 +6,7 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:background="@color/cbi_primary"
+    android:background="@color/bank_primary"
     android:padding="16dp">
 
     <LinearLayout
@@ -41,6 +41,6 @@
         android:id="@+id/headerUsername"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textColor="@color/cbi_primary_light"
+        android:textColor="@color/bank_primary_light"
         android:textSize="13sp" />
 </LinearLayout>

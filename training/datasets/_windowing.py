@@ -1,6 +1,6 @@
 """Shared (seq_len, n_features) windowing for `sequence_frames()` (cmu.py, hmog.py) --
-Phase 16's LSTM Autoencoder training needs ordered per-subject windows, not just the
-pooled per-row vectors Phase 5's Isolation Forest prior uses.
+LSTM Autoencoder training needs ordered per-subject windows, not just the
+pooled per-row vectors Isolation Forest prior uses.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ def windows_for_series(
     from the series' start (length `min_seq`..`seq_len`-1, mask marks the padded
     prefix False) -- mirrors `feature_reader.py`'s left-pad convention so the
     autoencoder sees genuinely masked input during training, the same shape a short
-    live session arrives in (Implementation.md Phase 14's `MIN_SEQ` gate)."""
+    live session arrives in."""
     t, n_features = matrix.shape
     windows: list[np.ndarray] = []
     masks: list[np.ndarray] = []

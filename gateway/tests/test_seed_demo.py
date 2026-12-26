@@ -1,4 +1,4 @@
-"""Phase 11 acceptance check for the seeding gap (Implementation.md §5): seed_demo.py
+"""seed_demo.py
 must produce a `genuine` persona that can actually log in clean, and must be safe to
 run repeatedly (RUN_SEED_ON_START runs it on every container start).
 """
@@ -173,7 +173,7 @@ def test_seed_demo_is_idempotent():
     assert len(matches) == 1
 
 
-def test_genuine_persona_logs_in_without_being_blocked(client):
+def test_genuine_persona_signs_straight_in(client):
     seed_demo.main()
     behavior = _genuine_login_behavior(client)
 
@@ -187,8 +187,6 @@ def test_genuine_persona_logs_in_without_being_blocked(client):
     )
     assert r.status_code == 200
     body = r.json()
-    # Don't hard-assert "low"/"allow" -- real model quality is a documented Phase 5/6
-    # gap (PROGRESS.md). Assert the seeded baseline is at least enough to avoid the
-    # outright block path a totally cold-start user would be biased toward.
-    assert body["action"] != "block"
+    assert body["action"] == "allow", body
+    assert body["risk_band"] == "low"
     assert body["integrity"] == "OK"

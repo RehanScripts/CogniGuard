@@ -20,7 +20,7 @@ logger = logging.getLogger("cogniguard.gateway")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Resolved once and shared across requests (CLAUDE.md invariant 18) -- routers read
+    # Resolved once and shared across requests -- routers read
     # it via app.state through deps.get_registry, never construct their own.
     app.state.registry = Registry()
 
@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
         logger.warning("topic creation skipped: %s", exc)
 
     # SOC broadcaster: Kafka risk_scores/decisions -> Redis pub/sub "soc-feed", consumed
-    # by routers/ws.py. Background thread (CLAUDE.md gives no async Kafka client here).
+    # by routers/ws.py. Background thread.
     app.state.broadcaster_thread, app.state.broadcaster_stop = broadcaster.start()
     yield
     app.state.broadcaster_stop.set()
@@ -63,7 +63,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="CogniGuard Gateway", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://localhost:5174"],
+        allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

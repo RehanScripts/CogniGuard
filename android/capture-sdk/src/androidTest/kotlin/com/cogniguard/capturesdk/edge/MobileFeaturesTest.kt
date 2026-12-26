@@ -9,7 +9,7 @@ import org.junit.runner.RunWith
 import kotlin.math.PI
 import kotlin.math.sqrt
 
-/** Implementation.md Phase 18 acceptance check: matches
+/** matches
  * `behavior-sdk/src/edge.test.ts`'s reference values exactly -- same inputs, same
  * expected outputs, both files. */
 @RunWith(AndroidJUnit4::class)

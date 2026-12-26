@@ -1,7 +1,7 @@
-"""Phase 15 acceptance check (Implementation.md lines 726-760): AE-primary / IF-shadow /
+"""AE-primary / IF-shadow /
 fallback routing in `stack.py`. Pure-logic unit tests -- stub IF/AE models + a fake
-Registry + a dict-backed fake Redis, same style as `test_scoring.py` (Phase 6) and
-`test_autoencoder.py`/`test_calibration.py` (Phase 13). No live Postgres/Redis/S3.
+Registry + a dict-backed fake Redis, same style as `test_scoring.py` and
+`test_autoencoder.py`/`test_calibration.py`. No live Postgres/Redis/S3.
 
 `test_scoring.py` is the regression proof for "no AE input at all" bundles -- it is
 *not* modified here; every assertion in it must keep passing unmodified alongside this
@@ -15,7 +15,7 @@ import json
 import numpy as np
 import pytest
 
-from app.schemas.features import FeatureBundle
+from app.schemas.features import BehaviorFeatures, FeatureBundle
 from app.scoring import stack
 from app.scoring.autoencoder import N_FEATURES, SEQ_LEN
 from app.scoring.registry import LoadedModel
@@ -106,6 +106,11 @@ class _BscoreEchoXGBModel:
         return [[1 - p, p]]
 
 
+_HUMAN_TYPING = BehaviorFeatures(
+    typing_speed=4.0, key_latency_avg=120.0, typing_rhythm_std=20.0, hold_time_avg=80.0
+)
+
+
 def _bundle(
     *,
     user_id: str = "u1",
@@ -116,6 +121,7 @@ def _bundle(
 ) -> FeatureBundle:
     return FeatureBundle(
         user_id=user_id,
+        behavior=_HUMAN_TYPING,
         ae_cold_start=ae_cold_start,
         behavior_sequence=behavior_sequence,
         behavior_sequence_mask=behavior_sequence_mask,
@@ -234,11 +240,13 @@ def test_both_if_and_ae_fail_yields_zero_fallback_degraded():
 def test_legacy_bundle_with_no_ae_input_treated_as_cold_start_not_failure():
     """A bundle that never sets ae_cold_start/behavior_sequence/ae_recon_error at all --
     exactly test_scoring.py's _genuine_bundle() shape -- must still resolve to the IF
-    path with degraded_mode=False, proving the Phase 6 baseline suite needs no changes."""
+    path with degraded_mode=False."""
     registry = _registry(if_raw=0.0)
     redis = _FakeRedis({})
 
-    bundle = FeatureBundle(user_id="u1")  # ae_cold_start defaults False, no AE fields set
+    bundle = FeatureBundle(
+        user_id="u1", behavior=_HUMAN_TYPING
+    )  # ae_cold_start defaults False, no AE fields set
     result = stack.score(bundle, policy=POLICY, registry=registry, redis=redis)
 
     assert result.behavior_score_source == "if"

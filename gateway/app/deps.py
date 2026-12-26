@@ -1,7 +1,7 @@
 """FastAPI dependency injection: DB/Redis/Registry handles + JWT auth
-(Implementation.md Phase 8). `get_current_user` is denylist-only, no Postgres
+. `get_current_user` is denylist-only, no Postgres
 read for the revocation check itself -- `jwt:denylist:{jwt_id}` is the documented
-revocation mechanism (Architecture §4.1: "terminated/hijacked session revocation"),
+revocation mechanism,
 so a valid signature + absent denylist entry is sufficient; the one Postgres read here
 is to hand callers an actual `Session`/`User` row, not just bare ids.
 """
@@ -73,11 +73,15 @@ def get_current_analyst(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
     db: DbSession = Depends(get_db),
 ) -> Analyst:
+    return resolve_analyst(credentials.credentials, db)
+
+
+def resolve_analyst(token: str, db: DbSession) -> Analyst:
     """Decodes the admin-track JWT (`kind: admin`, issued by `issue_admin_jwt`) --
     a separate token track from `get_current_user` so a customer session can never
-    satisfy an admin/analyst endpoint (Phase 30, CLAUDE.md §8)."""
+    satisfy an admin/analyst endpoint."""
     try:
-        claims = security.decode_jwt(credentials.credentials)
+        claims = security.decode_jwt(token)
     except pyjwt.PyJWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid or expired token"

@@ -7,7 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import com.cogniguard.capturesdk.edge.MotionSample
 
-/** Accelerometer sampling (Implementation.md Phase 18, NFR-10) -- raw samples never
+/** Accelerometer sampling -- raw samples never
  * leave this object; only `edge.MobileFeatures.extract`'s derived
  * `acceleration_variance` is ever sent (mirrors `derived_features`'s edge-extraction
  * contract -- the same data-minimization rule that keeps raw keystroke/touch series

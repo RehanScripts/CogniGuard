@@ -1,26 +1,23 @@
-"""Model/score drift monitor (Implementation.md Phase 12).
+"""Model/score drift monitor.
 
 No table in this codebase persists historical per-request feature vectors -- Redis is an
-ephemeral cache (CLAUDE.md: "rebuildable... not a source of truth") and Flink's S3 mirror
+ephemeral cache and Flink's S3 mirror
 stores raw Kafka event JSON, not derived features. So "feature drift" here runs on the
 `risk_scores` table's persisted score columns (`behavior_score`, `transaction_score`,
 `final_risk_score`): a live window vs. an older reference window, compared with PSI
 (Population Stability Index) and the KS (Kolmogorov-Smirnov) two-sample statistic. This is
-the only "online distribution" data that exists without adding new capture infrastructure
-Implementation.md's Phase 12 file list doesn't call for.
+the only "online distribution" data that exists without new capture infrastructure.
 
 `outcome_drift()` is precision-only (`confirmed_fraud / (confirmed_fraud + false_positive)`
 over resolved cases) -- recall isn't computable in-system, there's no ground truth for
 missed/undetected fraud. It's reported alongside the score-drift columns but, since the
 policy's `drift` section (see `app.services.policy.DEFAULT_POLICY`) defines no precision
-threshold, it never triggers a breach/retrain on its own (CLAUDE.md #6: no thresholds get
-hardcoded here either -- if outcome-precision alerting is wanted later, it goes in the
-policy first).
+threshold, it never triggers a breach/retrain on its own.
 
 A breaching column triggers a retrain of the model(s) that feed it, registered as a new
 `stage="staging"` challenger (`register_model(..., stage="staging")`) -- never directly to
 `production`, so a drift-triggered retrain still runs in shadow via `app.scoring.shadow`
-before anyone promotes it (CLAUDE.md #18).
+before anyone promotes it.
 
 Runnable standalone:  python -m training.drift_monitor
 """

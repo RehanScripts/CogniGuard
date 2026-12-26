@@ -1,8 +1,8 @@
-"""DPDP consent gating (NFR-9, CLAUDE.md invariant 19). Gates the raw `BehaviorSample`
+"""DPDP consent gating. Gates the raw `BehaviorSample`
 Postgres write only -- not the scoring pipeline or the already-aggregated
 `behavior_events` Kafka emission (those carry scalar derived features, not raw
-biometric series; NFR-9 is about raw-sample minimization specifically). Withdrawal's
-actual cascading hard-delete is Phase 9's `jobs/rtbf.py` job -- this just flips the flag
+biometric series). Withdrawal's
+actual cascading hard-delete is `jobs/rtbf.py` job -- this just flips the flag
 that job scans for.
 """
 

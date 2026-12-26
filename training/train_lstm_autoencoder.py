@@ -1,18 +1,16 @@
-"""LSTM Autoencoder training pipeline (Implementation.md Phase 16): trains the
+"""LSTM Autoencoder training pipeline: trains the
 masked-MSE sequence autoencoder on pooled genuine CMU+HMOG `(16,9)` windows (the same
-9-dim `BehaviorFeatures` shape Phase 5/13's Isolation Forest prior already pools),
+9-dim `BehaviorFeatures` shape Isolation Forest prior already pools),
 exports both serving artifacts (ONNX for the gateway, TFLite for Android), fits the
 common calibration layer's `CalibrationParams` from the trained model's own
 reconstruction-error distribution on held-out genuine windows, and seeds
-`calib:ae:population` in Redis so Phase 15's AE-primary routing has a real (not
+`calib:ae:population` in Redis so AE-primary routing has a real (not
 default-fallback) calibration from the moment this finishes.
 
 Runnable standalone:  python -m training.train_lstm_autoencoder
 
 Requires `tensorflow`/`tf2onnx` (see `training/requirements.txt`) -- deliberately NOT a
-gateway dependency (CLAUDE.md: no TensorFlow in the served gateway image; the gateway's
-own AE inference, `app/scoring/autoencoder.py`, only ever uses the exported ONNX
-artifact via `onnxruntime`). Install once inside the running container before use:
+gateway dependency. Install once inside the running container before use:
 `docker compose exec gateway pip install -r training/requirements.txt`.
 """
 
@@ -52,7 +50,7 @@ CALIBRATION_PERCENTILE = 95.0  # anchor threshold high in the genuine distributi
 # dims' gradient signal and producing a useless reconstruction-error distribution for
 # calibration (a few large-scale outlier rows alone can swing the 95th percentile by
 # 6+ orders of magnitude). Dims with ~zero training variance (touch_pressure_avg,
-# mouse_velocity_mean are never populated by CMU/HMOG -- the same Phase 5 dataset gap
+# mouse_velocity_mean are never populated by CMU/HMOG -- the same dataset gap
 # `isolation_forest.py`'s per-user baseline already documents) get a variance floor
 # rather than dividing by zero.
 NORMALIZATION_VARIANCE_FLOOR = 1e-6
@@ -75,12 +73,17 @@ def build_model(
     feature_var: np.ndarray,
 ) -> tuple[keras.Model, keras.Model, keras.Model]:
     """`Input(16,9) -> Masking -> LSTM(32)->LSTM(16) -> RepeatVector ->
-    LSTM(16,seq)->LSTM(32,seq) -> TimeDistributed(Dense(9))` (Implementation.md Phase
-    16's architecture line), with a per-feature `Normalization` immediately after
+    LSTM(16,seq)->LSTM(32,seq) -> TimeDistributed(Dense(9))`, with a per-feature `Normalization`
+    immediately after
     `Masking` (see module docstring above) so the loss is well-conditioned, and a
-    paired inverse `Normalization` on the output so the model's external contract
-    stays raw-in/raw-out -- unchanged from `app.scoring.autoencoder.
-    reconstruction_error()`'s existing masked-MSE-in-raw-space formula. `Masking`
+    output of `input + (reconstruction - input)` *in normalised units*. That last step
+    matters: the gateway and the Android client both score a window as the masked MSE
+    between model input and output, and in raw units that sum is decided almost entirely
+    by whichever feature has the biggest numbers (milliseconds). Expressing the residual
+    in standard deviations gives every feature an equal say without changing the scoring
+    formula on any client. Features the training data never varies (touch pressure,
+    mouse velocity) are gated out of both input and residual, so a live value there is
+    neither fed to the network nor counted as an anomaly. `Masking`
     makes the encoder skip left-padded cold-start rows entirely; the decoder
     reconstructs every position regardless, with the loss masked separately via
     `sample_weight` in `fit()` (Keras's `RepeatVector` doesn't propagate a mask).
@@ -88,17 +91,17 @@ def build_model(
     Returns `(training_model, serving_model, encoder_model)`: all three wrap the *same*
     LSTM/Dense layer instances (weights are shared, not copied), so fitting
     `training_model` updates the others too. `encoder_model` outputs the 16-dim
-    bottleneck embedding (Phase F4 embedding store); `serving_model` is the full
+    bottleneck embedding (embedding store); `serving_model` is the full
     autoencoder for reconstruction-error scoring and ONNX/TFLite export.
     """
     norm = keras.layers.Normalization(axis=-1, mean=feature_mean, variance=feature_var)
-    denorm = keras.layers.Normalization(
-        axis=-1, mean=feature_mean, variance=feature_var, invert=True
-    )
+    active = (np.asarray(feature_var) > NORMALIZATION_VARIANCE_FLOOR).astype(np.float32)
+    gate = keras.layers.Rescaling(scale=active.tolist(), name="active_features")
 
     inputs = keras.Input(shape=(seq_len, n_features), name="input")
+    normalized_inputs = norm(gate(inputs))
     x = keras.layers.Masking(mask_value=0.0)(inputs)
-    x = norm(x)
+    x = norm(gate(x))
     x = keras.layers.LSTM(32, return_sequences=True)(x)
     bottleneck = keras.layers.LSTM(16, return_sequences=False)(x)  # 16-dim embedding (F4)
 
@@ -111,8 +114,9 @@ def build_model(
     training_model = keras.Model(inputs, normalized_recon, name="lstm_autoencoder_training")
     training_model.compile(optimizer="adam", loss="mse")
 
-    raw_recon = denorm(normalized_recon)
-    serving_model = keras.Model(inputs, raw_recon, name="lstm_autoencoder")
+    residual = gate(keras.layers.Subtract()([normalized_recon, normalized_inputs]))
+    scored_output = keras.layers.Add()([inputs, residual])
+    serving_model = keras.Model(inputs, scored_output, name="lstm_autoencoder")
     return training_model, serving_model, encoder_model
 
 
@@ -138,7 +142,9 @@ def fit_calibration(genuine_errors: np.ndarray) -> calibration.CalibrationParams
     median = float(np.median(genuine_errors))
     mad = float(np.median(np.abs(genuine_errors - median))) * 1.4826
     threshold = float(np.percentile(genuine_errors, CALIBRATION_PERCENTILE))
-    scale = max(mad, calibration.EPS)
+    # Floor the scale at a quarter of the threshold: genuine errors are tightly bunched
+    # with a long tail, and a bare MAD would turn the logistic into a hard step.
+    scale = max(mad, 0.25 * threshold, calibration.EPS)
     return calibration.CalibrationParams(scale=scale, threshold=threshold, temperature=1.0)
 
 
@@ -157,7 +163,7 @@ def export_tflite(
     batch dimension (`TensorListReserve` needs a static `element_shape`) -- wraps the
     trained model in a fixed `batch_size=1` model (same weights, no retraining) before
     conversion, which also matches the real on-device shape: Android scores one
-    window at a time (`android/capture-sdk/ml/AutoencoderTFLite.kt`, Phase 18)."""
+    window at a time (`android/capture-sdk/ml/AutoencoderTFLite.kt`)."""
     fixed_inputs = keras.Input(batch_size=1, shape=(seq_len, n_features), name="input")
     fixed_model = keras.Model(fixed_inputs, model(fixed_inputs))
     converter = tf.lite.TFLiteConverter.from_keras_model(fixed_model)
@@ -200,7 +206,7 @@ def verify_tflite_parity(
 def main(
     *,
     stage: str = "production",
-    epochs: int = 20,
+    epochs: int = 40,
     batch_size: int = 64,
     seed: int = 42,
     tolerance: float = 1e-3,
@@ -211,27 +217,33 @@ def main(
         subset=["swipe_velocity_norm", "swipe_angle_dev", "acceleration_variance"]
     )
 
-    cmu_windows, cmu_masks = cmu.sequence_frames(
-        cmu_behavior, seq_len=SEQ_LEN, stride=STRIDE, min_seq=MIN_SEQ
-    )
-    hmog_windows, hmog_masks = hmog.sequence_frames(
-        hmog_behavior, seq_len=SEQ_LEN, stride=STRIDE, min_seq=MIN_SEQ
-    )
-    windows = np.concatenate([cmu_windows, hmog_windows], axis=0)
-    masks = np.concatenate([cmu_masks, hmog_masks], axis=0)
-
+    # Hold out whole subjects, not windows: neighbouring windows overlap, so a random
+    # window split would leak and make the calibration optimistic.
     rng = np.random.default_rng(seed)
-    order = rng.permutation(len(windows))
-    windows, masks = windows[order], masks[order]
-    n_val = max(1, int(len(windows) * VAL_FRACTION))
-    train_windows, val_windows = windows[n_val:], windows[:n_val]
-    train_masks, val_masks = masks[n_val:], masks[:n_val]
+    train_parts, val_parts = [], []
+    for frame, id_col, adapter in (
+        (cmu_behavior, "subject", cmu),
+        (hmog_behavior, "subject_id", hmog),
+    ):
+        subjects = rng.permutation(sorted(frame[id_col].unique()))
+        val_ids = set(subjects[: max(1, int(len(subjects) * VAL_FRACTION))])
+        is_val = frame[id_col].isin(val_ids)
+        for part, bucket in ((frame[~is_val], train_parts), (frame[is_val], val_parts)):
+            bucket.append(
+                adapter.sequence_frames(part, seq_len=SEQ_LEN, stride=STRIDE, min_seq=MIN_SEQ)
+            )
+    train_windows, train_masks = (np.concatenate(x, axis=0) for x in zip(*train_parts))
+    val_windows, val_masks = (np.concatenate(x, axis=0) for x in zip(*val_parts))
+    order = rng.permutation(len(train_windows))
+    train_windows, train_masks = train_windows[order], train_masks[order]
 
     feature_mean, feature_var = feature_stats(train_windows, train_masks)
     normalized_targets = (train_windows - feature_mean) / np.sqrt(feature_var)
 
     tf.random.set_seed(seed)
-    training_model, serving_model, encoder_model = build_model(feature_mean=feature_mean, feature_var=feature_var)
+    training_model, serving_model, encoder_model = build_model(
+        feature_mean=feature_mean, feature_var=feature_var
+    )
     training_model.fit(
         train_windows,
         normalized_targets,
@@ -275,7 +287,11 @@ def main(
         "temperature": calib_params.temperature,
     }
     s3_io.write_bytes(
-        json.dumps(calib_payload).encode(), f"models/lstm_autoencoder/{version}/calibration.json"
+        json.dumps(calib_payload).encode(),
+        f"models/lstm_autoencoder/{version}/calibration.json",
+        local_path=os.path.join(
+            settings.model_dir, "lstm_autoencoder", version, "calibration.json"
+        ),
     )
 
     metrics = {
@@ -312,7 +328,8 @@ def main(
         stage=stage,
     )
 
-    redis_client.set(calibration.POPULATION_CALIBRATION_KEY, json.dumps(calib_payload))
+    for key in (calibration.POPULATION_CALIBRATION_KEY, calibration.MOBILE_POPULATION_KEY):
+        redis_client.set(key, json.dumps(calib_payload))
 
     return {
         "version": version,
@@ -332,7 +349,7 @@ if __name__ == "__main__":
         default="production",
         help="register the trained model as a challenger (staging) or champion (production)",
     )
-    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--epochs", type=int, default=40)
     args = parser.parse_args()
     result = main(stage=args.stage, epochs=args.epochs)
     for key, value in result.items():

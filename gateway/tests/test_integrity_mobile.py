@@ -1,7 +1,7 @@
-"""Phase 17 acceptance check (Implementation.md lines 791-813): the two new
+"""The two new
 mobile_edge signed fields (`ae_recon_error`, `ae_model_version`) canonicalize and sign
 byte-for-byte against the shared golden vector also asserted by
-`behavior-sdk/src/payload.test.ts` (TypeScript) and Phase 18's Android
+`behavior-sdk/src/payload.test.ts` (TypeScript) and Android
 CanonicalTest/SignerTest (Kotlin)."""
 
 from __future__ import annotations
@@ -28,10 +28,10 @@ def golden_payload(golden: dict) -> BehaviorPayload:
     return BehaviorPayload(**golden["payload"], integrity_sig="placeholder")
 
 
-def test_jwt_secret_matches_the_golden_vectors_signing_secret(golden: dict):
+def test_integrity_secret_matches_the_golden_vectors_signing_secret(golden: dict):
     # The fixture is only a valid cross-language pin if every implementation signs
     # with the same secret it was generated against.
-    assert settings.jwt_secret == golden["secret"]
+    assert settings.integrity_secret == golden["secret"]
 
 
 def test_canonical_metrics_matches_the_golden_vector_exactly(

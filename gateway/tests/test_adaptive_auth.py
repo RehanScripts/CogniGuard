@@ -4,9 +4,9 @@ from app.services.policy import DEFAULT_POLICY
 STEPUP = DEFAULT_POLICY["stepup"]
 
 
-def test_light_prefers_mpin_over_otp_when_both_available():
+def test_light_prefers_otp_when_both_available():
     step_up = select_factor("light", {"MPIN", "OTP"}, STEPUP)
-    assert step_up.challenge_type == "MPIN"
+    assert step_up.challenge_type == "OTP"
     assert step_up.assurance == "light"
 
 

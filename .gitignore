@@ -22,28 +22,24 @@ dist/
 .vite/
 *.local
 
-# --- ML model artifacts (tracked in S3, not git) ---
+# --- ML model artifacts ---
+# The LSTM autoencoder is committed (it needs TensorFlow to train, which the gateway image
+# deliberately lacks). The scikit-learn/XGBoost models are trained on first start.
+models/isolation_forest/
+models/xgboost_txn/
 models/**/*.joblib
-models/**/*.xgb
-models/**/*.json
-models/**/*.onnx
-models/**/*.tflite
-# Keep directory skeleton so cloners see the expected version layout
-!models/.gitkeep
-!models/**/.gitkeep
 
 # --- Local infra / data volumes ---
 pgdata/
 minio-data/
 flink-checkpoints/
 
-# --- Android (Phase 18) ---
+# --- Android ---
 android/**/build/
 android/.gradle/
 android/local.properties
 android/*.iml
 android/.idea/
-android/capture-sdk/src/main/assets/*.tflite
 
 # --- Local Claude Code settings ---
 .claude/settings.local.json
@@ -54,21 +50,9 @@ android/capture-sdk/src/main/assets/*.tflite
 .idea/
 .vscode/
 
-# --- Internal / non-evaluator docs ---
-CLAUDE.md
-PROGRESS.md
-UPGRADE_PLAN.md
-Upgrade.md
-walkthrough.md
-PROTOTYPE_TESTING_AND_UI_PLAN.md
-android_login_log.txt
-gateway_log.txt
-logcat.txt
-window_dump.xml
-PRD.md
-Implementation.md
-MODEL_EVALUATION.md
-COGNIGUARD_SCENARIO_TEST_REPORT.md
-Logo.jpeg
-phases/
-"System Architecture.md"
+# Written by training/benchmark.py; the maintained report is docs/model-evaluation.md
+/MODEL_EVALUATION.md
+.local-services.env
+
+# HMOG may not be redistributed; keep your own copy out of git
+SAMPLE_DATA/hmog_features.csv

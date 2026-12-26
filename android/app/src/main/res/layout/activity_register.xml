@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/cbi_surface"
+    android:background="@color/bank_surface"
     android:fillViewport="true">
 
     <LinearLayout
@@ -34,7 +34,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Create Account"
-                android:textColor="@color/cbi_text"
+                android:textColor="@color/bank_text"
                 android:textSize="24sp"
                 android:textStyle="bold" />
 
@@ -43,7 +43,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="@string/app_name"
-                android:textColor="@color/cbi_text_muted"
+                android:textColor="@color/bank_text_muted"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -73,9 +73,9 @@
                     app:boxCornerRadiusBottomStart="12dp"
                     app:boxCornerRadiusTopEnd="12dp"
                     app:boxCornerRadiusTopStart="12dp"
-                    app:boxStrokeColor="@color/cbi_primary"
+                    app:boxStrokeColor="@color/bank_primary"
                     app:startIconDrawable="@drawable/ic_person"
-                    app:startIconTint="@color/cbi_text_muted">
+                    app:startIconTint="@color/bank_text_muted">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/fullNameInput"
@@ -95,9 +95,9 @@
                     app:boxCornerRadiusBottomStart="12dp"
                     app:boxCornerRadiusTopEnd="12dp"
                     app:boxCornerRadiusTopStart="12dp"
-                    app:boxStrokeColor="@color/cbi_primary"
+                    app:boxStrokeColor="@color/bank_primary"
                     app:startIconDrawable="@drawable/ic_person"
-                    app:startIconTint="@color/cbi_text_muted">
+                    app:startIconTint="@color/bank_text_muted">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/emailInput"
@@ -117,9 +117,9 @@
                     app:boxCornerRadiusBottomStart="12dp"
                     app:boxCornerRadiusTopEnd="12dp"
                     app:boxCornerRadiusTopStart="12dp"
-                    app:boxStrokeColor="@color/cbi_primary"
+                    app:boxStrokeColor="@color/bank_primary"
                     app:startIconDrawable="@drawable/ic_person"
-                    app:startIconTint="@color/cbi_text_muted">
+                    app:startIconTint="@color/bank_text_muted">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/regUsernameInput"
@@ -140,10 +140,10 @@
                     app:boxCornerRadiusBottomStart="12dp"
                     app:boxCornerRadiusTopEnd="12dp"
                     app:boxCornerRadiusTopStart="12dp"
-                    app:boxStrokeColor="@color/cbi_primary"
+                    app:boxStrokeColor="@color/bank_primary"
                     app:endIconMode="password_toggle"
                     app:startIconDrawable="@drawable/ic_lock"
-                    app:startIconTint="@color/cbi_text_muted">
+                    app:startIconTint="@color/bank_text_muted">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/regPasswordInput"
@@ -164,10 +164,10 @@
                     app:boxCornerRadiusBottomStart="12dp"
                     app:boxCornerRadiusTopEnd="12dp"
                     app:boxCornerRadiusTopStart="12dp"
-                    app:boxStrokeColor="@color/cbi_primary"
+                    app:boxStrokeColor="@color/bank_primary"
                     app:endIconMode="password_toggle"
                     app:startIconDrawable="@drawable/ic_lock"
-                    app:startIconTint="@color/cbi_text_muted">
+                    app:startIconTint="@color/bank_text_muted">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/regConfirmPasswordInput"
@@ -189,7 +189,7 @@
                         android:id="@+id/consentCheckbox"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:buttonTint="@color/cbi_primary" />
+                        android:buttonTint="@color/bank_primary" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -197,7 +197,7 @@
                         android:layout_weight="1"
                         android:layout_marginStart="8dp"
                         android:text="I consent to behavioral data processing for security verification (DPDP Act 2023)"
-                        android:textColor="@color/cbi_text_muted"
+                        android:textColor="@color/bank_text_muted"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -214,7 +214,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:gravity="center"
-                    android:textColor="@color/cbi_accent"
+                    android:textColor="@color/bank_accent"
                     android:textSize="13sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -231,7 +231,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Already have an account? "
-                android:textColor="@color/cbi_text_muted"
+                android:textColor="@color/bank_text_muted"
                 android:textSize="13sp" />
 
             <TextView
@@ -239,7 +239,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Sign In"
-                android:textColor="@color/cbi_primary"
+                android:textColor="@color/bank_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>

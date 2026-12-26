@@ -7,7 +7,7 @@ interface ManualAmountEntryProps {
 
 // Forces the customer to *type* the amount rather than tap-confirm a pre-filled value
 // -- defeats remote-control auto-fill and captures a fresh behavioral sample at the
-// decisive moment (PRD §10.3).
+// decisive moment.
 export default function ManualAmountEntry({ expectedAmount, onConfirmed }: ManualAmountEntryProps) {
   const [value, setValue] = useState("");
   const matches = Number(value) === expectedAmount && value !== "";

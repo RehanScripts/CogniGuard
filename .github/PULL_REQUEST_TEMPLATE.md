@@ -5,16 +5,15 @@
 ## Type of Change
 
 - [ ] Bug fix
-- [ ] New feature / phase
+- [ ] New feature
 - [ ] Refactor
 - [ ] Documentation
 - [ ] Chore (deps, tooling, CI)
 
-## Acceptance Check
-
-<!-- Paste the acceptance check from the phase definition and confirm it passes. -->
+## Checks
 
 - [ ] `make test` passes (all suites green)
+- [ ] `make demo` passes
 - [ ] `make lint` passes
 - [ ] No secrets committed (`.env` not staged)
 - [ ] Latency budgets still met: login p95 < 300 ms, payment p95 < 500 ms

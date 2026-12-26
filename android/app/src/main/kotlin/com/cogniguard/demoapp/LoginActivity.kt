@@ -32,14 +32,14 @@ import org.json.JSONObject
 import java.time.Instant
 
 /** Demo IB app login screen — parity with `web-app/src/pages/Login.tsx`
- * (Implementation.md Phase 18/24): same register â†’ consent â†’ login sequence,
+ *: same register → consent → login sequence,
  * same allow/verify/block branching.
  *
  * Adaptive re-authentication (Phase adaptive):
- *   Low risk   â†’ allow â†’ Dashboard (no re-auth)
- *   Medium risk â†’ verify (light) â†’ visible OTP screen â†’ submit â†’ Dashboard
- *   High risk   â†’ verify (strong) â†’ visible Step 1 OTP â†’ Step 2 Biometric â†’ Dashboard
- *   Critical    â†’ verify (strong) â†’ same 2FA; block only if all attempts exhausted
+ *   Low risk   → allow → Dashboard (no re-auth)
+ *   Medium risk → verify (light) → visible OTP screen → submit → Dashboard
+ *   High risk   → verify (strong) → visible Step 1 OTP → Step 2 Biometric → Dashboard
+ *   Critical    → verify (strong) → same 2FA; block only if all attempts exhausted
  *
  * All step-up interactions are EXPLICIT — no silent auto-submit. User must tap
  * "Verify OTP" or "Fingerprint / Face ID" buttons. The re-auth card slides in
@@ -85,13 +85,12 @@ class LoginActivity : AppCompatActivity() {
     private var stepUpAttempts: Int = 0
     private val maxAttempts: Int = 3
     private var otpVerified: Boolean = false
-    private var sessionTokenFromOtpStep: JSONObject? = null  // carries session_token for 2FA final nav
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_login)
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
         Signer.resetSequence() // fresh nonce cycle on a fresh screen
 
         val usernameInput = findViewById<EditText>(R.id.usernameInput)
@@ -132,7 +131,7 @@ class LoginActivity : AppCompatActivity() {
             val username = usernameInput.text.toString()
             val password = passwordInput.text.toString()
             currentUsername = username
-            statusText.text = "Signing inâ€¦"
+            statusText.text = "Signing in…"
             resetReAuthState()
 
             CoroutineScope(Dispatchers.Main).launch {
@@ -173,7 +172,7 @@ class LoginActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             reAuthOtpSubmitButton.isEnabled = false
-            reAuthOtpSubmitButton.text = "Verifyingâ€¦"
+            reAuthOtpSubmitButton.text = "Verifying…"
             submitOtpStep(otp)
         }
 
@@ -221,7 +220,7 @@ class LoginActivity : AppCompatActivity() {
         builder.setMessage(
             "Our security system has detected critical risk indicators on this session.\n\n" +
             "For your protection, this login attempt has been blocked.\n\n" +
-            "Please contact Central Bank of India support:\n1800-XXX-XXXX"
+            "This is a demo bank, so there is no support line to call."
         )
         builder.setPositiveButton("OK") { _, _ -> loginCard.alpha = 1.0f }
         builder.setCancelable(false)
@@ -233,7 +232,7 @@ class LoginActivity : AppCompatActivity() {
     // ---------------------------------------------------------------------------
 
     /** Lands on `DashboardActivity` on every `allow`.
-     *  Phase C3: If no KeyStore key is bound yet, triggers a BiometricPrompt for enrollment
+     *  If no KeyStore key is bound yet, triggers a BiometricPrompt for enrollment
      *  (CryptoObject signs the server nonce), then navigates. Already-enrolled devices
      *  navigate directly. */
     private fun goToDashboard(body: JSONObject) {
@@ -318,7 +317,7 @@ class LoginActivity : AppCompatActivity() {
     //  CALIBRATION + TRUST RENDERING
     // ---------------------------------------------------------------------------
 
-    /** "Security Profile Calibration N/10" banner (Phase 21). */
+    /** "Security Profile Calibration N/10" banner. */
     private fun renderCalibration(body: JSONObject) {
         val view = findViewById<TextView>(R.id.calibrationText)
         val enrollment = body.optJSONObject("enrollment")
@@ -330,12 +329,12 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    /** Identity-gated Trust Score + per-user behavior match (Phase 20-22). */
+    /** Identity-gated Trust Score + per-user behavior match. */
     private fun renderTrust(body: JSONObject) {
         val view = findViewById<TextView>(R.id.trustText)
         if (body.isNull("trust_score")) { view.text = ""; return }
         val trust = body.optDouble("trust_score")
-        val match = if (body.isNull("behavior_match_score")) "calibratingâ€¦"
+        val match = if (body.isNull("behavior_match_score")) "calibrating…"
                     else "${body.optDouble("behavior_match_score").toInt()}%"
         view.text = "Trust ${trust.toInt()}/100 Â· Behavior match $match"
     }
@@ -463,8 +462,8 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun activateStep(step: Int) {
-        val activeColor = ContextCompat.getColor(this, R.color.cbi_primary)
-        val dimColor = ContextCompat.getColor(this, R.color.cbi_text_muted)
+        val activeColor = ContextCompat.getColor(this, R.color.bank_primary)
+        val dimColor = ContextCompat.getColor(this, R.color.bank_text_muted)
 
         when (step) {
             1 -> {
@@ -500,11 +499,10 @@ class LoginActivity : AppCompatActivity() {
     /** Submits the OTP code to the backend.
      *
      * For single-factor (light assurance): submits the plain OTP.
-     * For two-factor (strong assurance): submits the OTP part; if backend
-     * returns allow it means the backend accepted the combined assertion — but
-     * we never send the combined assertion until the biometric step also passes.
-     * So for 2FA: on OTP success from backend we transition locally to Step 2
-     * (biometric) without completing the final session grant yet. */
+     * For two-factor (strong assurance): the OTP alone never opens a session. The gateway
+     * answers 200 with action=verify, and the same challenge then has to be answered with a
+     * signature from this device's biometric-gated key (see finishTwoFactorLogin). A wrong
+     * OTP is a 401. */
     private fun submitOtpStep(otpCode: String) {
         val isTwoFactor = pendingAssurance == "strong" && pendingSecondFactor != null
 
@@ -518,13 +516,13 @@ class LoginActivity : AppCompatActivity() {
 
                 if (action == "allow" && !isTwoFactor) {
                     // Single-factor OTP succeeded — grant access
-                    showReAuthStatus("✓ OTP verified. Granting accessâ€¦", isError = false)
+                    showReAuthStatus("✓ OTP verified. Granting access…", isError = false)
                     reAuthOtpSection.visibility = View.GONE
                     goToDashboard(body)
-                } else if (action == "allow" && isTwoFactor) {
-                    // Backend accepted the OTP — now require biometric second step locally
+                } else if (isTwoFactor && res.status == 200 && action == "verify") {
+                    // The gateway accepted the OTP and now wants the KeyStore signature for
+                    // the same challenge. No session exists until it has checked that too.
                     otpVerified = true
-                    sessionTokenFromOtpStep = body  // store full body with session_token for final nav
                     showReAuthStatus("✓ OTP verified. Now complete biometric verification.", isError = false)
                     reAuthOtpSection.visibility = View.GONE
                     activateStep(2)
@@ -546,7 +544,7 @@ class LoginActivity : AppCompatActivity() {
                     reAuthOtpSubmitButton.text = if (isTwoFactor) "Verify OTP (Step 1)" else "Verify OTP"
                     reAuthOtpInput.setText("")
                     reAuthOtpInput.requestFocus()
-                    showReAuthStatus("âœ-- Incorrect OTP. Please try again.", isError = true)
+                    showReAuthStatus("✗ Incorrect OTP. Please try again.", isError = true)
                     if (remaining > 0) {
                         reAuthRetryText.text = "$remaining attempt${if (remaining == 1) "" else "s"} remaining"
                         reAuthRetryText.visibility = View.VISIBLE
@@ -656,21 +654,10 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    /** Two-factor complete: OTP was verified (backend returned allow) and biometric
-     *  succeeded locally. Navigate to Dashboard using the session token stored from
-     *  the OTP-step backend response. */
-    private fun finishTwoFactorLogin(biometricToken: String) {
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                showReAuthStatus("✓ Two-factor verification complete. Welcome!", isError = false)
-                withContext(Dispatchers.IO) { Thread.sleep(600) }
-                // Use the session body stored during the OTP step
-                val dashBody = sessionTokenFromOtpStep ?: JSONObject()
-                goToDashboard(dashBody)
-            } catch (e: Exception) {
-                showReAuthStatus("Navigation error: ${e.message}", isError = true)
-            }
-        }
+    /** Second factor: send the signature made by the biometric-gated key. The gateway checks
+     *  it against the public key bound to this device before it issues a session. */
+    private fun finishTwoFactorLogin(assertion: String) {
+        submitBiometricAssertion(assertion)
     }
 
     // ---------------------------------------------------------------------------
@@ -681,7 +668,7 @@ class LoginActivity : AppCompatActivity() {
         reAuthOtpSection.visibility = View.GONE
         reAuthBiometricSection.visibility = View.GONE
         reAuthRetryText.visibility = View.GONE
-        showReAuthStatus("ðŸš« $message", isError = true)
+        showReAuthStatus("🚫 $message", isError = true)
         reAuthCancelLink.text = "Return to login"
     }
 
@@ -698,7 +685,6 @@ class LoginActivity : AppCompatActivity() {
         pendingRiskBand = "medium"
         stepUpAttempts = 0
         otpVerified = false
-        sessionTokenFromOtpStep = null
         reAuthCancelLink.text = "Cancel and return to login"
     }
 
@@ -721,7 +707,7 @@ class LoginActivity : AppCompatActivity() {
             source = "mobile_edge",
             device = device,
             action = ActionBlock(type = action),
-            keystroke = null, // mobile_edge sends derived_features only, never raw keystroke (NFR-10)
+            keystroke = null, // mobile_edge sends derived_features only, never raw keystroke
             derivedFeatures = derivedFeatures.takeIf { it.isNotEmpty() },
             aeReconError = aeReconError,
             aeModelVersion = if (aeReconError != null) aeModelVersion else null,

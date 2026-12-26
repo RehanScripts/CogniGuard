@@ -1,8 +1,5 @@
-"""Mobile distribution router (Implementation.md Phase 18) -- thin, delegates to
-`services/mobile_distribution.py`. No ownership check on `ae-calib/{user_id}` (same
-convention as `routers/risk.py`'s `GET /session/{id}`): calibration params are scale/
-threshold/temperature floats, not PII, so this prototype doesn't ringfence the read
-behind a session token.
+"""Mobile distribution router -- thin, delegates to
+`services/mobile_distribution.py`.
 """
 
 from __future__ import annotations
@@ -11,9 +8,9 @@ import base64
 import os
 import uuid
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
-from cryptography.exceptions import InvalidSignature
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from redis import Redis
@@ -22,8 +19,8 @@ from sqlalchemy.orm import Session as DbSession
 
 from .. import deps
 from ..models.device import UserDevice
-from ..models.user import User
 from ..models.session import Session as SessionModel
+from ..models.user import User
 from ..schemas.mobile import AECalibrationOut, AEModelDistribution
 from ..services import mobile_distribution
 
@@ -44,14 +41,20 @@ def get_ae_model(db: DbSession = Depends(deps.get_db)) -> AEModelDistribution:
 
 
 @router.get("/ae-calib/{user_id}", response_model=AECalibrationOut)
-def get_ae_calib(user_id: str, redis: Redis = Depends(deps.get_redis)) -> AECalibrationOut:
+def get_ae_calib(
+    user_id: str,
+    redis: Redis = Depends(deps.get_redis),
+    current: tuple[User, SessionModel] = Depends(deps.get_current_user),
+) -> AECalibrationOut:
+    if user_id != str(current[0].user_id):
+        raise HTTPException(status_code=403, detail="not authorised for this account")
     params = mobile_distribution.resolve_calibration(user_id, redis=redis)
     return AECalibrationOut(
         scale=params.scale, threshold=params.threshold, temperature=params.temperature
     )
 
 
-# ── KeyStore biometric binding (Phase C3) ──────────────────────────────────────
+# ── KeyStore biometric binding ──────────────────────────────────────
 
 
 class EnrollChallengeOut(BaseModel):
@@ -76,7 +79,7 @@ def enroll_challenge(
     current: tuple[User, SessionModel] = Depends(deps.get_current_user),
     redis: Redis = Depends(deps.get_redis),
 ) -> EnrollChallengeOut:
-    """Issue a server-side nonce for KeyStore-backed biometric enrollment (Phase C3).
+    """Issue a server-side nonce for KeyStore-backed biometric enrollment.
 
     The Android client fetches this nonce, signs it with its StrongBox/TEE RSA private
     key, and submits the public key + signature to /device/bind-biometric.
@@ -95,13 +98,15 @@ def bind_biometric(
     db: DbSession = Depends(deps.get_db),
     redis: Redis = Depends(deps.get_redis),
 ) -> BindBiometricOut:
-    """Bind an RSA public key to a device (Phase C3).
+    """Bind an RSA public key to a device.
 
     Verifies:
     1. The enrollment nonce was issued by this server and hasn't been used.
     2. The signature is RSA-PKCS1v15-SHA256 over the nonce using the submitted key.
     """
-    user, _ = current
+    user, session = current
+    if req.device_id != str(session.device_id):
+        raise HTTPException(status_code=403, detail="can only bind the device in use")
 
     try:
         did = uuid.UUID(req.device_id)
@@ -118,7 +123,7 @@ def bind_biometric(
     if stored_nonce != req.enrollment_nonce:
         raise HTTPException(status_code=400, detail="enrollment nonce mismatch")
 
-    # Consume nonce — single use only (CLAUDE.md invariant 11).
+    # Consume nonce — single use only.
     redis.delete(f"enroll_nonce:{req.device_id}")
 
     try:

@@ -94,7 +94,7 @@ class UpiPinActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_upi_pin)
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
 
         sessionToken = intent.getStringExtra(EXTRA_SESSION_TOKEN)
         amount = intent.getDoubleExtra(EXTRA_AMOUNT, 0.0)
@@ -247,7 +247,7 @@ class UpiPinActivity : AppCompatActivity() {
                             // Non-OTP step-up (MPIN / biometric): send pin as assertion
                             val assertion = "MPIN:$pin"
                             val verifyResult = withContext(Dispatchers.IO) {
-                                client.verifyPaymentStepUp(challengeId, assertion)
+                                client.verifyPaymentStepUp(token, challengeId, assertion)
                             }
                             handleVerifyResult(verifyResult.body.optString("action"))
                         }
@@ -293,7 +293,7 @@ class UpiPinActivity : AppCompatActivity() {
             CoroutineScope(Dispatchers.Main).launch {
                 try {
                     val verifyResult = withContext(Dispatchers.IO) {
-                        client.verifyPaymentStepUp(challengeId, enteredOtp)
+                        client.verifyPaymentStepUp(sessionToken.orEmpty(), challengeId, enteredOtp)
                     }
                     val action = verifyResult.body.optString("action")
                     if (action == "allow") {

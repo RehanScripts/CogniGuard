@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Parity with web-app/src/pages/Payment.tsx (Implementation.md Phase 18): beneficiary
+<!-- Parity with web-app/src/pages/Payment.tsx: beneficiary
      VPA, amount, send button, risk/action result line, and a control panel for whichever
      txn_controls fired. coercionPanel/manualAmountPanel mirror CoercionCheck.tsx and
      ManualAmountEntry.tsx, resolved locally against the same scorePayment response with
      no second backend call; cooling_until stays a plain notice line since CoolingNotice.tsx
      has no confirm action either, it's just a hold.
-     Reskinned (Phase 31 CBI reference): pill input fields/buttons, large centered amount,
+     Styled: pill input fields/buttons, large centered amount,
      transfer-type chip row (now real, wired into the same scorePayment call, previously
      hardcoded to "UPI"); ids unchanged, same Kotlin wiring for everything pre-existing. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/cbi_surface"
+    android:background="@color/bank_surface"
     android:fillViewport="true">
 
     <LinearLayout
@@ -32,7 +32,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Transfer money"
-                android:textColor="@color/cbi_text"
+                android:textColor="@color/bank_text"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -46,7 +46,7 @@
                 app:boxCornerRadiusBottomStart="14dp"
                 app:boxCornerRadiusTopEnd="14dp"
                 app:boxCornerRadiusTopStart="14dp"
-                app:boxStrokeColor="@color/cbi_primary">
+                app:boxStrokeColor="@color/bank_primary">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/beneficiaryInput"
@@ -63,7 +63,7 @@
                 android:layout_marginTop="16dp"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
-                app:strokeColor="@color/cbi_divider"
+                app:strokeColor="@color/bank_divider"
                 app:strokeWidth="1dp"
                 app:cardBackgroundColor="@color/white">
 
@@ -80,7 +80,7 @@
                         android:letterSpacing="0.05"
                         android:text="ENTER AMOUNT"
                         android:textAllCaps="true"
-                        android:textColor="@color/cbi_text_muted"
+                        android:textColor="@color/bank_text_muted"
                         android:textSize="10sp"
                         android:textStyle="bold" />
 
@@ -95,7 +95,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="₹"
-                            android:textColor="@color/cbi_primary"
+                            android:textColor="@color/bank_primary"
                             android:textSize="28sp"
                             android:textStyle="bold" />
 
@@ -107,7 +107,7 @@
                             android:gravity="center"
                             android:hint="0"
                             android:inputType="numberDecimal"
-                            android:textColor="@color/cbi_text"
+                            android:textColor="@color/bank_text"
                             android:textSize="28sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -122,7 +122,7 @@
                 android:letterSpacing="0.05"
                 android:text="PAYMENT METHOD"
                 android:textAllCaps="true"
-                android:textColor="@color/cbi_text_muted"
+                android:textColor="@color/bank_text_muted"
                 android:textSize="10sp"
                 android:textStyle="bold" />
 
@@ -176,7 +176,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:textColor="@color/cbi_text" />
+                android:textColor="@color/bank_text" />
 
             <TextView
                 android:id="@+id/controlsText"
@@ -193,8 +193,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="@color/cbi_accent_light"
-                app:strokeColor="@color/cbi_accent"
+                app:cardBackgroundColor="@color/bank_accent_light"
+                app:strokeColor="@color/bank_accent"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -207,7 +207,7 @@
                         android:id="@+id/coercionPrompt"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textColor="@color/cbi_accent"
+                        android:textColor="@color/bank_accent"
                         android:textStyle="bold" />
 
                     <LinearLayout

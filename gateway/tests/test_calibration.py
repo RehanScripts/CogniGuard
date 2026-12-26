@@ -1,4 +1,4 @@
-"""Phase 13 acceptance check (Implementation.md lines 689-695): the common calibration
+"""The common calibration
 layer that maps either behavioral model's raw anomaly signal onto one unified
 Behavior_Score [0,1], 0=normal/1=anomalous. Pure math + a fake Redis -- no live infra.
 """
@@ -49,7 +49,7 @@ def test_calibrate_ae_clamped_to_unit_interval(recon_error: float):
 
 
 def test_calibrate_ae_cold_start_clamp_with_default_params():
-    """With no calibration data at all (fresh install, ahead of Phase 16's seeding),
+    """With no calibration data at all (fresh install, ahead of seeding),
     `default_calibration()` must still produce a finite, sane [0,1] score for an
     ordinary-sized reconstruction error -- never an unclamped blow-up, never a crash."""
     params = default_calibration()
@@ -63,7 +63,7 @@ def test_calibrate_ae_cold_start_clamp_with_default_params():
 def test_calibrate_if_polarity_matches_isolation_forest_behavior_score():
     """isolation_forest.behavior_score flips sign on decision_function (higher
     decision_function == more normal == lower Behavior_Score). calibrate_if must
-    preserve that same ordering so Phase 15 can compare AE vs. IF scores directly."""
+    preserve that same ordering so the stack can compare AE vs. IF scores directly."""
     normal_raw, anomalous_raw = 1.0, -1.0
     normal_score = calibrate_if(normal_raw, _PARAMS)
     anomalous_score = calibrate_if(anomalous_raw, _PARAMS)

@@ -8,7 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
 
-/** Implementation.md Phase 18 acceptance check: on-device recon error within
+/** on-device recon error within
  * tolerance of the ONNX server model on the same input. `ae_reference_window.json`'s
  * `expected_recon_error` is `gateway/app/scoring/autoencoder.py::reconstruction_error`
  * run against the real production `lstm_autoencoder.onnx` artifact on this exact
@@ -32,7 +32,7 @@ class AutoencoderTFLiteTest {
             } catch (e: java.io.IOException) {
                 false
             }
-        if (!hasModel) return // see android/README.md -- model.tflite is gitignored, copied in manually
+        if (!hasModel) return // see android/README.md -- the bundled model was removed
 
         val referenceText =
             testContext.assets.open("ae_reference_window.json").bufferedReader(Charsets.UTF_8).use {

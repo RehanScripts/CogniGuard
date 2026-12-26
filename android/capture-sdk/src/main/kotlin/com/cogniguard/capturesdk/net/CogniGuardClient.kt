@@ -10,17 +10,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Thin HTTP client mirroring `web-app/src/api.ts` field-for-field (Implementation.md
- * Phase 18) -- the native app's only network surface; activities never open an
- * `HttpURLConnection` directly (same "centralize API calls" convention CLAUDE.md
- * states for the web SDK's `api.ts`).
+ * Thin HTTP client mirroring `web-app/src/api.ts` field-for-field: the
+ * native app's only network surface; activities never open an
+ * `HttpURLConnection` directly.
  *
  * `JSONObject.put(key, null)` removes/omits the key rather than writing JSON `null` --
  * harmless here because every nullable `BehaviorPayload` field defaults to `None`
  * server-side when its key is absent (Pydantic `Optional[...] = None`), the same
  * effective contract as sending an explicit `null`.
  */
-class CogniGuardClient(private val apiBase: String, private val signingSecret: String) {
+class CogniGuardClient(private val apiBase: String) {
     data class ApiResult(val status: Int, val body: JSONObject)
     data class ApiArrayResult(val status: Int, val body: JSONArray)
 
@@ -63,9 +62,12 @@ class CogniGuardClient(private val apiBase: String, private val signingSecret: S
         return ApiArrayResult(status, arr)
     }
 
-    fun fetchNonce(): String {
-        val result = request("/api/v1/auth/nonce", "GET", null)
-        return result.body.getString("nonce")
+    /** A single-use nonce and the HMAC key that is valid for that nonce only. */
+    data class IssuedNonce(val nonce: String, val signingKey: ByteArray)
+
+    fun fetchNonce(): IssuedNonce {
+        val body = request("/api/v1/auth/nonce", "GET", null).body
+        return IssuedNonce(body.getString("nonce"), Signer.fromHex(body.getString("signing_key")))
     }
 
     fun register(
@@ -85,18 +87,25 @@ class CogniGuardClient(private val apiBase: String, private val signingSecret: S
         return request("/api/v1/auth/register/verify-email", "POST", body)
     }
 
-    fun setConsent(username: String, action: String = "GRANT", consentVersion: String = "v1"): ApiResult {
+    /** The password proves ownership: consent is given before the first login. */
+    fun setConsent(
+        username: String,
+        password: String,
+        action: String = "GRANT",
+        consentVersion: String = "v1",
+    ): ApiResult {
         val body =
             JSONObject()
                 .put("username", username)
+                .put("password", password)
                 .put("action", action)
                 .put("consent_version", consentVersion)
         return request("/api/v1/auth/consent", "POST", body)
     }
 
     fun signBehavior(partial: UnsignedBehaviorPayload): JSONObject {
-        val nonce = fetchNonce()
-        val signed = Signer.sign(partial, nonce, signingSecret)
+        val issued = fetchNonce()
+        val signed = Signer.sign(partial, issued.nonce, issued.signingKey)
         return toJson(signed)
     }
 
@@ -109,7 +118,7 @@ class CogniGuardClient(private val apiBase: String, private val signingSecret: S
         return request("/api/v1/auth/login", "POST", body)
     }
 
-    /** Step-up verify (Phase 24): OTP/MPIN demo code or a biometric/passkey assertion.
+    /** Step-up verify: OTP/MPIN demo code or a biometric/passkey assertion.
      * Mirrors `web-app/src/api.ts` `verifyStepUp`. */
     fun verifyStepUp(challengeId: String, otpOrAssertion: String): ApiResult {
         val body =
@@ -117,13 +126,13 @@ class CogniGuardClient(private val apiBase: String, private val signingSecret: S
         return request("/api/v1/auth/step-up/verify", "POST", body)
     }
 
-    /** Transaction step-up verify -- resumes the SAME pending transfer (no session
-     * involved) instead of completing a login. Mirrors `web-app/src/api.ts`
+    /** Transaction step-up verify -- resumes the SAME pending transfer, which
+     * must belong to the signed-in customer. Mirrors `web-app/src/api.ts`
      * `verifyPaymentStepUp`. */
-    fun verifyPaymentStepUp(challengeId: String, otpOrAssertion: String): ApiResult {
+    fun verifyPaymentStepUp(token: String, challengeId: String, otpOrAssertion: String): ApiResult {
         val body =
             JSONObject().put("challenge_id", challengeId).put("otp_or_assertion", otpOrAssertion)
-        return request("/api/v1/payment/step-up/verify", "POST", body)
+        return request("/api/v1/payment/step-up/verify", "POST", body, token = token)
     }
 
     fun ingest(token: String, behavior: UnsignedBehaviorPayload): ApiResult =
@@ -148,9 +157,10 @@ class CogniGuardClient(private val apiBase: String, private val signingSecret: S
 
     fun getAeModel(): ApiResult = request("/api/v1/mobile/ae-model", "GET", null)
 
-    fun getAeCalib(userId: String): ApiResult = request("/api/v1/mobile/ae-calib/$userId", "GET", null)
+    fun getAeCalib(token: String, userId: String): ApiResult =
+        request("/api/v1/mobile/ae-calib/$userId", "GET", null, token = token)
 
-    // Phase 28 customer banking read endpoints (gateway/app/schemas/banking.py) -- the
+    // Customer banking read endpoints (gateway/app/schemas/banking.py) -- the
     // same risk-free, PII-masked surface `web-app/src/api.ts` reads for Dashboard/
     // Transactions/Security. Mirrors it field-for-field; no risk/trust data here.
     fun getProfile(token: String): ApiResult = request("/api/v1/banking/profile", "GET", null, token = token)
@@ -165,7 +175,7 @@ class CogniGuardClient(private val apiBase: String, private val signingSecret: S
     fun getSecuritySettings(token: String): ApiResult =
         request("/api/v1/banking/security-settings", "GET", null, token = token)
 
-    // Phase C3: trusted-device / session write endpoints
+    // trusted-device / session write endpoints
     fun trustDevice(token: String, deviceId: String): ApiResult =
         request("/api/v1/banking/devices/$deviceId/trust", "POST", JSONObject(), token = token)
 
@@ -178,7 +188,7 @@ class CogniGuardClient(private val apiBase: String, private val signingSecret: S
     fun getLoginHistory(token: String): ApiArrayResult =
         requestArray("/api/v1/banking/login-history", token)
 
-    // Phase C3: KeyStore biometric binding
+    // KeyStore biometric binding
     fun getEnrollChallenge(token: String): ApiResult =
         request("/api/v1/mobile/device/enroll-challenge", "GET", null, token = token)
 

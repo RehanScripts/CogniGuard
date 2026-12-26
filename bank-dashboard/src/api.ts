@@ -1,8 +1,8 @@
-// Centralized API client (CLAUDE.md: "All API calls centralized in api.ts"). Field
+// Centralized API client. Field
 // names mirror gateway/app/schemas/admin.py exactly -- never re-derive them.
 export const API_BASE: string = import.meta.env.VITE_API_BASE || "http://localhost:8000";
 
-// Phase 30: admin-track JWT (`deps.require_role`), separate from the shared-secret
+// admin-track JWT (`deps.require_role`), separate from the shared-secret
 // `X-Admin-Token` this app used before real RBAC existed. Stored in sessionStorage so
 // it doesn't survive a closed tab, mirroring web-app's session token convention.
 const ADMIN_TOKEN_KEY = "cogniguard_admin_token";
@@ -256,6 +256,7 @@ export interface ShapFeatureOut {
 
 export interface ShapExplanationOut {
   score_id: string;
+  method: "tree_shap" | "component_breakdown";
   model_version?: string | null;
   top_features: ShapFeatureOut[];
   ai_explanation?: string | null;

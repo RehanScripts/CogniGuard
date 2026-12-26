@@ -1,4 +1,4 @@
-"""Phase 30 acceptance check, against the real running app -- admin-track JWT login +
+"""Against the real running app -- admin-track JWT login +
 deps.require_role RBAC over /api/v1/admin/*. Mirrors test_banking.py's live-infra
 pattern. Relies on scripts.seed_demo having seeded admin@cogniguard.dev (role=admin)
 and analyst@cogniguard.dev (role=analyst)."""
@@ -13,6 +13,7 @@ from app.main import app
 from app.redis_client import ping as redis_ping
 from app.s3_client import ping as s3_ping
 from scripts.seed_demo import ADMIN_EMAIL, ADMIN_PASSWORD, ANALYST_EMAIL, ANALYST_PASSWORD
+from tests.helpers import bearer, create_customer, open_session, signed_behavior, unique
 
 pytestmark = pytest.mark.skipif(
     not (redis_ping() and kafka_ping() and s3_ping()), reason="live infra not reachable"
@@ -86,66 +87,12 @@ def test_admin_token_can_read_and_write_policy(client):
 
 def test_customer_session_token_cannot_access_admin_endpoints(client):
     """A customer-track JWT (no `kind: admin` claim) must never satisfy require_role --
-    the two token tracks are deliberately disjoint (Phase 30)."""
-    import datetime as dt
-    import uuid
+    the two token tracks are deliberately disjoint."""
+    username = unique("adminauthtest")
+    create_customer(client, username)
+    behavior = signed_behavior(client, device_fp=f"device-{username}", seq=1)
+    token, _ = open_session(client, username, behavior)
 
-    from app.schemas.behavior import (
-        ActionBlock,
-        BehaviorPayload,
-        DeviceInfo,
-        KeyEvent,
-        KeystrokeBlock,
-    )
-    from app.services import integrity
-
-    username = f"adminauthtest-{uuid.uuid4().hex[:12]}"
-    password = "Passw0rd!1"
-    r = client.post("/api/v1/auth/register", json={"username": username, "password": password})
-    assert r.status_code == 201
-    r2 = client.post(
-        "/api/v1/auth/consent",
-        json={"username": username, "action": "GRANT", "consent_version": "v1"},
-    )
-    assert r2.status_code == 200
-
-    nonce = client.get("/api/v1/auth/nonce").json()["nonce"]
-    payload = BehaviorPayload(
-        channel="web",
-        source="web_sdk",
-        nonce=nonce,
-        seq=1,
-        ts=dt.datetime.now(dt.timezone.utc).isoformat(),
-        integrity_sig="placeholder",
-        device=DeviceInfo(
-            fingerprint=f"device-{username}",
-            ua="pytest",
-            screen="1920x1080",
-            timezone="Asia/Kolkata",
-            language="en-IN",
-            platform="web",
-        ),
-        action=ActionBlock(type="LOGIN"),
-        keystroke=KeystrokeBlock(
-            events=[
-                KeyEvent(key="x", down=10, up=90),
-                KeyEvent(key="x", down=200, up=290),
-                KeyEvent(key="x", down=420, up=500),
-            ],
-            field_id="username",
-        ),
-    )
-    payload.integrity_sig = integrity.compute_signature(payload)
-
-    r3 = client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": password, "behavior": payload.model_dump()},
-    )
-    assert r3.status_code == 200
-    body = r3.json()
-    if body["action"] != "allow":
-        pytest.skip("login did not return allow with the current model state")
-
-    headers = {"Authorization": f"Bearer {body['session_token']}"}
+    headers = bearer(token)
     r4 = client.get("/api/v1/admin/events", headers=headers)
     assert r4.status_code == 401

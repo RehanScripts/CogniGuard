@@ -1,7 +1,7 @@
 """Pure feature-math helpers used by the Flink feature engine and the read-time
 feature_reader. No Flink / Redis / IO here — fully unit-testable.
 
-Windowing strategy (Architecture §4.1): rolling velocity/sum windows are enforced by
+Windowing strategy: rolling velocity/sum windows are enforced by
 Redis key TTLs (counters with EXPIRE), while 30-day profile stats are maintained
 incrementally (Welford). These helpers cover the stateless math: geo distance, geohash,
 z-score, and the incremental mean/variance update.

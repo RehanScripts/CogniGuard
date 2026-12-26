@@ -1,0 +1,45 @@
+# The whole demo without the Flink cluster, for machines with about 4 GB of RAM to spare:
+#
+#   docker compose -f docker-compose.lite.yml up --build -d
+#
+# One small Python consumer applies the same feature updates that the Flink job does
+# (flink-jobs/sinks.py is shared). Everything else is the same as docker-compose.yml.
+name: cogniguard-lite
+
+services:
+  postgres:
+    extends: { file: docker-compose.yml, service: postgres }
+  redis:
+    extends: { file: docker-compose.yml, service: redis }
+  kafka:
+    extends: { file: docker-compose.yml, service: kafka }
+  minio:
+    extends: { file: docker-compose.yml, service: minio }
+  minio-init:
+    extends: { file: docker-compose.yml, service: minio-init }
+  kafka-topics-init:
+    extends: { file: docker-compose.yml, service: kafka-topics-init }
+  gateway:
+    extends: { file: docker-compose.yml, service: gateway }
+
+  feature-engine:
+    build: ./gateway
+    image: cogniguard-gateway
+    entrypoint: ["python", "/flink-jobs/local_runner.py"]
+    env_file: [.env]
+    volumes: ["./flink-jobs:/flink-jobs:ro"]
+    depends_on:
+      gateway: { condition: service_started }
+      kafka-topics-init: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  web-app:
+    extends: { file: docker-compose.yml, service: web-app }
+    profiles: !reset []
+  bank-dashboard:
+    extends: { file: docker-compose.yml, service: bank-dashboard }
+    profiles: !reset []
+
+volumes:
+  pgdata:
+  minio-data:

@@ -19,11 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-IMPORTANT NOTICE: This software is a research prototype developed for the
-Central Bank of India hackathon. It is NOT intended for use in production
-banking systems or any environment where real financial data or accounts
-are involved. The authors provide no warranty of fitness for any particular
-purpose, especially financial or security-critical applications.

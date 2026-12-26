@@ -1,4 +1,4 @@
-"""Mobile distribution response contracts (Implementation.md Phase 18)."""
+"""Mobile distribution response contracts."""
 
 from __future__ import annotations
 

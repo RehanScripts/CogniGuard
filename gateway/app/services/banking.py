@@ -1,4 +1,4 @@
-"""Banking read-path logic (Phase 28, authorized exception) -- thin SQLAlchemy 2.x
+"""Banking read-path logic -- thin SQLAlchemy 2.x
 `select()` queries over existing models, PII masked before leaving this layer. The
 customer banking screens (Accounts/Transactions/Beneficiaries/Profile/Security Settings)
 had no existing read API, only ORM models with zero routes; this is the one approved
@@ -12,10 +12,11 @@ from sqlalchemy.orm import Session as DbSession
 
 from ..models.beneficiary import Beneficiary, UserBeneficiary
 from ..models.device import Device, UserDevice
+from ..models.session import LoginEvent
 from ..models.session import Session as SessionModel
 from ..models.transaction import Transaction
 from ..models.user import Account, User
-from ..models.session import LoginEvent
+from ..redis_client import redis_client
 from ..schemas.banking import (
     AccountOut,
     ActiveSessionOut,
@@ -28,6 +29,7 @@ from ..schemas.banking import (
 )
 from ..utils import security
 from ..utils.mask import mask_account_number, mask_email, mask_phone
+from . import settlement
 
 
 def get_profile(user: User) -> ProfileOut:
@@ -44,6 +46,7 @@ def get_profile(user: User) -> ProfileOut:
 
 
 def list_accounts(db: DbSession, user: User) -> list[AccountOut]:
+    settlement.release_due(db, user.user_id)
     rows = db.scalars(select(Account).where(Account.user_id == user.user_id)).all()
     return [
         AccountOut(
@@ -60,6 +63,7 @@ def list_accounts(db: DbSession, user: User) -> list[AccountOut]:
 
 
 def list_transactions(db: DbSession, user: User, *, limit: int = 50) -> list[TransactionOut]:
+    settlement.release_due(db, user.user_id)
     stmt = (
         select(Transaction, Beneficiary)
         .outerjoin(Beneficiary, Transaction.beneficiary_id == Beneficiary.beneficiary_id)
@@ -82,6 +86,9 @@ def list_transactions(db: DbSession, user: User, *, limit: int = 50) -> list[Tra
             status=txn.status,
             initiated_at=txn.initiated_at,
             completed_at=txn.completed_at,
+            cooling_until=(
+                settlement.cooling_until(txn) if txn.status == settlement.COOLING else None
+            ),
         )
         for txn, beneficiary in db.execute(stmt).all()
     ]
@@ -168,6 +175,7 @@ def trust_device(db: DbSession, user: User, device_id: str) -> TrustedDeviceOut:
     link.is_trusted = True
     link.binding_status = "bound"
     db.commit()
+    redis_client.sadd(f"user:{user.user_id}:known_devices", str(did))
 
     return TrustedDeviceOut(
         device_id=str(did),

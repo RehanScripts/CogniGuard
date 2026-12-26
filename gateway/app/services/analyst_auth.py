@@ -1,4 +1,4 @@
-"""Admin/analyst login (Phase 30) -- mirrors `auth_flow.login`'s shape but issues the
+"""Admin/analyst login -- mirrors `auth_flow.login`'s shape but issues the
 separate admin-track JWT (`security.issue_admin_jwt`) rather than the customer-session
 JWT, so admin tokens can never be presented to customer-only endpoints or vice versa.
 """

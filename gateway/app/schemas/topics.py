@@ -1,4 +1,4 @@
-"""Kafka topic payload contracts — Architecture §4.2 / PRD §17.3.
+"""Kafka topic payload contracts
 
 Input topics: behavior_events, device_events, login_events, transaction_events
 Output topics: risk_scores, decisions
@@ -23,8 +23,8 @@ ALL_TOPICS = INPUT_TOPICS + OUTPUT_TOPICS
 
 
 class BehaviorEvent(BaseModel):  # key: user_id
-    """The 9 scalar dims match `BehaviorFeatures`/`BEHAVIOR_COLUMNS` exactly (Architecture
-    §4.2) so Flink's `behavior:{id}:baseline` can track the full vector the IF/AE scorers
+    """The 9 scalar dims match `BehaviorFeatures`/`BEHAVIOR_COLUMNS` exactly so Flink's
+    `behavior:{id}:baseline` can track the full vector the IF/AE scorers
     consume. `typing_rhythm` is the separate raw inter-key-latency vector — stored, not
     used for baseline math."""
 
@@ -40,6 +40,8 @@ class BehaviorEvent(BaseModel):  # key: user_id
     touch_pressure_avg: float = 0.0
     acceleration_variance: float = 0.0
     mouse_velocity_mean: float = 0.0
+    # False for risky or step-up sessions: archived, but never learned from.
+    trusted: bool = True
     ts: str
 
 
@@ -62,6 +64,8 @@ class LoginEventMsg(BaseModel):  # key: user_id
     is_vpn: bool = False
     geo_lat: float | None = None
     geo_lon: float | None = None
+    # Only an allowed login may teach the feature store a new device or location.
+    decision: Action = "allow"
     ts: str
 
 
@@ -85,11 +89,11 @@ class RiskScoreEvent(BaseModel):
     risk_band: RiskBand
     model_version: str
     ts: str
-    # Continuous identity verification (Phase 20-22) -- powers the dashboard Trust panel.
+    # Continuous identity verification -- powers the dashboard Trust panel.
     trust_score: float | None = None
     behavior_match_score: float | None = None
-    # AE-primary/IF-shadow provenance (Phase 14/15), surfaced to the SOC feed in Phase 27
-    # so judges can see the AE/IF source per event, not just the fused Behavior_Score.
+    # AE-primary/IF-shadow provenance, shown on the SOC feed
+    # so analysts see the source per event, not just the fused Behavior_Score.
     behavior_score_source: str | None = None
     # Threaded through so the SOC Live feed can link a row straight to its UserDetail
     # drill-down (`/users/{user_id}`) without a second lookup by entity_id.

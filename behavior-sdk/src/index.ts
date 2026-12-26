@@ -11,9 +11,6 @@ export { KeystrokeCapture, MouseCapture, TouchCapture } from "./events.js";
 
 export interface CogniGuardConfig {
   apiBase: string;
-  /** Opaque signing secret mirroring the gateway's `jwt_secret` (see integrity.py /
-   * PROGRESS.md known-gap note) — the demo web-app injects the dev value. */
-  signingSecret: string;
 }
 
 export interface AttachOptions {
@@ -53,12 +50,15 @@ function detach(): void {
   touchCapture = null;
 }
 
-function attach(formEl: HTMLFormElement, opts: AttachOptions = {}): void {
+/** Capture pointer and touch activity across the page, plus typing in every field inside
+ * `root` (a form, or `document.body` for pages without one). Call it again after the page
+ * content changes; the previous capture is released first. */
+function attach(root: HTMLElement, opts: AttachOptions = {}): void {
   requireConfig();
   detach();
   const clockOrigin = performance.now();
   const secretFieldIds = new Set(opts.secretFields ?? []);
-  const fields = Array.from(formEl.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"));
+  const fields = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"));
 
   fieldCaptures = fields.map((field) => {
     const fieldId = field.id || field.name || "field";
@@ -106,7 +106,7 @@ async function collect(action: ActionType = "LOGIN"): Promise<BehaviorPayload> {
   const swipes = touchCapture?.drain() ?? [];
   const context = buildContext(action);
 
-  const { nonce } = await fetchNonce(cfg.apiBase);
+  const { nonce, signingKey } = await fetchNonce(cfg.apiBase);
 
   return signPayload(
     {
@@ -118,13 +118,13 @@ async function collect(action: ActionType = "LOGIN"): Promise<BehaviorPayload> {
       mouse: moves.length > 0 || clicks.length > 0 ? { moves, clicks } : null,
       touch: swipes.length > 0 ? { swipes } : null,
       derived_features: null,
-      // web_sdk never runs the on-device AE (Phase 18, Kotlin/Android-only path).
+      // web_sdk never runs the on-device AE.
       ae_recon_error: null,
       ae_model_version: null,
       context,
     },
     nonce,
-    cfg.signingSecret,
+    signingKey,
   );
 }
 

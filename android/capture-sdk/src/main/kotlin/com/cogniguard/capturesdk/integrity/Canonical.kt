@@ -5,7 +5,7 @@ import com.cogniguard.capturesdk.model.UnsignedBehaviorPayload
 /**
  * Mirrors `gateway/app/services/integrity.py::canonical_metrics()` and
  * `behavior-sdk/src/payload.ts`'s `canonical()`/`buildCanonicalMetricsTree()`
- * byte-for-byte (Implementation.md Phase 17/18) -- pinned against the shared golden
+ * byte-for-byte -- pinned against the shared golden
  * vector in `gateway/tests/fixtures/golden_canonical_mobile.json`, asserted by
  * `CanonicalTest`.
  *
@@ -111,8 +111,8 @@ internal fun pythonFloatRepr(value: Double): String {
     return when {
         decpt <= -4 || decpt > 16 -> {
             // Python scientific notation: lowercase `e`, always-signed, >=2-digit exponent.
-            val mantissaDigits = if (digits.length == 1) digits + "0" else digits
-            val mantissaStr = "${mantissaDigits[0]}.${mantissaDigits.substring(1)}"
+            // A single digit stands alone: repr(5e-05) is "5e-05", not "5.0e-05".
+            val mantissaStr = if (digits.length == 1) digits else "${digits[0]}.${digits.substring(1)}"
             val exp = decpt - 1
             val expSign = if (exp < 0) "-" else "+"
             val expAbs = Math.abs(exp).toString().padStart(2, '0')

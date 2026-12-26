@@ -36,7 +36,7 @@ class BehaviorSample(Base):
     touch_pressure: Mapped[float | None] = mapped_column(Numeric)
     mouse_velocity: Mapped[float | None] = mapped_column(Numeric)
 
-    # Anti-poisoning quarantine (FR-A4) + DPDP retention (NFR-9)
+    # Anti-poisoning quarantine (FR-A4) + DPDP retention
     accepted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     quarantine_until: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     retention_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

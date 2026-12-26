@@ -1,4 +1,4 @@
-"""Real OTP generation, Redis-backed verification, and SMTP delivery (Phase C1).
+"""Real OTP generation, Redis-backed verification, and SMTP delivery.
 
 Redis keys:
   otp:{challenge_id}   — 6-digit code, TTL from policy (default 300 s), consumed on success.
@@ -10,9 +10,10 @@ without SMTP configured — the OTP code is still generated in Redis and verifia
 
 from __future__ import annotations
 
+import hmac
+import logging
 import secrets
 import smtplib
-import logging
 from email.mime.text import MIMEText
 
 from redis import Redis
@@ -22,12 +23,17 @@ from ..config import settings
 logger = logging.getLogger(__name__)
 
 _OTP_LENGTH = 6
+MAX_WRONG_CODES = 5
 _OTP_TTL_S = 300  # 5 minutes; policy override not wired yet
 
 
 def generate_otp(challenge_id: str, redis: Redis, *, ttl: int = _OTP_TTL_S) -> str:
-    """Generate a cryptographically random 6-digit OTP, store in Redis, return the code."""
-    code = "".join(secrets.choice("0123456789") for _ in range(_OTP_LENGTH))
+    """Generate a 6-digit OTP, store it in Redis, return the code. Random unless the
+    fixed DEV_OTP demo code is configured, which only the dev environment honours."""
+    if settings.app_env == "dev" and settings.dev_otp:
+        code = settings.dev_otp
+    else:
+        code = "".join(secrets.choice("0123456789") for _ in range(_OTP_LENGTH))
     redis.set(f"otp:{challenge_id}", code, ex=ttl)
     return code
 
@@ -38,10 +44,14 @@ def verify_otp(challenge_id: str, code: str, redis: Redis) -> bool:
     if stored_raw is None:
         return False
     stored = stored_raw.decode() if isinstance(stored_raw, bytes) else stored_raw
-    if stored != code:
+    if not hmac.compare_digest(stored.encode(), code.encode()):
+        # Six digits are guessable in minutes without a limit; burn the code instead.
+        failures = redis.incr(f"otp_failures:{challenge_id}")
+        redis.expire(f"otp_failures:{challenge_id}", 3600)
+        if failures >= MAX_WRONG_CODES:
+            redis.delete(f"otp:{challenge_id}")
         return False
-    redis.delete(f"otp:{challenge_id}")
-    return True
+    return redis.delete(f"otp:{challenge_id}") == 1  # single use, even under concurrency
 
 
 def send_otp_email(to_email: str, code: str) -> None:
@@ -52,16 +62,16 @@ def send_otp_email(to_email: str, code: str) -> None:
     """
     if not settings.smtp_host or not to_email:
         if not settings.smtp_host:
-            logger.debug("SMTP not configured; OTP %s skipped for %s", code, to_email)
+            logger.debug("SMTP not configured; OTP email skipped")
         return
 
     msg = MIMEText(
-        f"Your Central Bank of India one-time password is:\n\n"
+        f"Your CogniBank one-time password is:\n\n"
         f"    {code}\n\n"
         f"It expires in 5 minutes. Do not share it with anyone.\n\n"
-        f"If you did not request this code, contact Central Bank of India immediately."
+        f"If you did not request this code, contact CogniBank immediately."
     )
-    msg["Subject"] = "Central Bank of India — One-Time Password"
+    msg["Subject"] = "CogniBank: one-time password"
     msg["From"] = settings.smtp_from_email
     msg["To"] = to_email
 

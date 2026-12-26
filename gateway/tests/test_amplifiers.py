@@ -54,14 +54,21 @@ def test_drain_fires():
         payee_age_minutes=10, account_balance=10000, amount=DRAIN_BALANCE_RATIO * 10000 + 1
     )
     fired = evaluate(ctx, POLICY_AMPS)
-    assert [a.code for a in fired] == ["DRAIN"]
+    assert [a.code for a in fired] == ["NEW_BENEF_HIGHVAL", "DRAIN"]
+
+
+def test_new_payee_high_value_without_spending_history():
+    """A brand-new customer has no average to compare with; a fixed amount stands in."""
+    for amount, expected in ((4_999, []), (5_001, ["NEW_BENEF_HIGHVAL"])):
+        ctx = TxnContext(payee_age_minutes=1, daily_avg_amount=0, amount=amount)
+        assert [a.code for a in evaluate(ctx, POLICY_AMPS)] == expected
 
 
 def test_drain_does_not_fire_below_threshold():
     ctx = TxnContext(
         payee_age_minutes=10, account_balance=10000, amount=DRAIN_BALANCE_RATIO * 10000 - 100
     )
-    assert evaluate(ctx, POLICY_AMPS) == []
+    assert "DRAIN" not in [a.code for a in evaluate(ctx, POLICY_AMPS)]
 
 
 def test_coercion_time_fires():

@@ -1,4 +1,4 @@
-"""Behavior router (Implementation.md Phase 9) -- thin, delegates to `behavior_flow`."""
+"""Behavior router -- thin, delegates to `behavior_flow`."""
 
 from __future__ import annotations
 

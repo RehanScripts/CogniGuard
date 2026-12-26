@@ -1,9 +1,9 @@
-"""LSTM Autoencoder -> reconstruction error -> Behavior_Score (Implementation.md Phase
-13). Mirrors `isolation_forest.py`'s shape: a pure function over an injected model
+"""LSTM Autoencoder -> reconstruction error -> Behavior_Score. Mirrors `isolation_forest.py`'s
+shape: a pure function over an injected model
 object (here an `onnxruntime.InferenceSession` rather than a loaded sklearn estimator),
 so both are equally unit-testable with stubs and equally swappable via
 `registry.get(...)`. Nothing calls `behavior_score()` from `stack.py` yet -- that wiring
-is Phase 15's job; this module is inert until then.
+is job; this module is inert until then.
 """
 
 from __future__ import annotations
@@ -15,15 +15,15 @@ import numpy as np
 from . import calibration
 from .calibration import CalibrationParams
 
-# (16, 9): 16 = rolling window length (Phase 14's behavior:{session_id}:seq ring
-# buffer), 9 = training.train_isolation_forest.BEHAVIOR_COLUMNS order -- the same 9-dim
+# (16, 9): 16 = rolling window length, 9 = training.train_isolation_forest.BEHAVIOR_COLUMNS order
+# -- the same 9-dim
 # vector isolation_forest.py and schemas/features.py already use, so the AE's window is
 # dimension-for-dimension consistent with what's already captured per event.
 SEQ_LEN = 16
 N_FEATURES = 9
 
 # Fewer real (unmasked) rows than this in a session's rolling window means there isn't
-# enough signal yet to trust the AE -- feature_reader.py's ae_cold_start gate (Phase 14).
+# enough signal yet to trust the AE -- feature_reader.py's ae_cold_start gate.
 MIN_SEQ = 4
 
 
@@ -59,6 +59,6 @@ def behavior_score(
 ) -> float:
     """[0,1] anomaly score, same polarity as `isolation_forest.behavior_score`
     (0=normal, 1=anomalous) -- the calibration layer is what makes the two
-    interchangeable for Phase 15's AE-primary/IF-shadow routing."""
+    interchangeable for AE-primary/IF-shadow routing."""
     err = reconstruction_error(sequence, model=model, mask=mask)
     return calibration.calibrate_ae(err, calib_params)

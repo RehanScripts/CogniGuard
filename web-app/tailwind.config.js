@@ -4,26 +4,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Legacy CBI tokens -- kept so any class we don't touch in this pass
-        // keeps rendering instead of falling back to unstyled black/white.
-        cbi: {
-          primary: "#176FC1",
-          "primary-dark": "#125A9C",
-          "primary-light": "#E8F1FA",
-          accent: "#CE0F3E",
-          "accent-dark": "#A60C32",
-          surface: "#F4F6F8",
-          text: "#1A2330",
-        },
-        // Central Bank of India design system (from the Stitch/AI-Studio export in
-        // central-bank-of-india/src/index.css) -- flat keys so Stitch's own
-        // className strings (bg-primary, text-on-surface-variant, ...) work verbatim.
-        primary: "#00569c",
-        "primary-container": "#176fc1",
+        primary: "#0b5d57",
+        "primary-container": "#0f766e",
         "on-primary": "#ffffff",
-        "on-primary-container": "#ebf1ff",
-        secondary: "#ba0035",
-        "secondary-container": "#e02349",
+        "on-primary-container": "#e6fffb",
+        secondary: "#b42318",
+        "secondary-container": "#912018",
         "on-secondary": "#ffffff",
         "background-custom": "#f8f9fb",
         "surface-container-lowest": "#ffffff",
@@ -37,9 +23,9 @@ export default {
         "outline-variant": "#c1c7d3",
         "error-custom": "#ba1a1a",
         "success-custom": "#15803d",
-        "primary-fixed": "#d4e3ff",
+        "primary-fixed": "#ccefe9",
         "secondary-fixed": "#ffdada",
-        "tertiary-fixed": "#d4e3ff",
+        "tertiary-fixed": "#ccefe9",
       },
       fontFamily: {
         sans: ["Inter", "Public Sans", "system-ui", "sans-serif"],

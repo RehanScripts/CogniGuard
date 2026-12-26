@@ -49,7 +49,7 @@ export default function CaseDrawer({ caseItem, onClose, onUpdated, latestScoreId
   ];
 
   return (
-    <div className="fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col border-l border-soc-border bg-soc-surface shadow-xl overflow-y-auto">
+    <div className="fixed inset-y-0 right-0 !mt-0 z-30 flex w-full max-w-md flex-col border-l border-soc-border bg-soc-surface shadow-xl overflow-y-auto">
       {/* Drawer header */}
       <div className="flex items-center justify-between border-b border-soc-border px-5 py-4">
         <div>
@@ -174,7 +174,7 @@ export default function CaseDrawer({ caseItem, onClose, onUpdated, latestScoreId
           <button
             type="button"
             disabled={busy}
-            className="w-full rounded-lg bg-soc-primary py-2.5 text-sm font-bold text-white transition-all hover:bg-cbi-primary-dark disabled:opacity-50"
+            className="w-full rounded-lg bg-soc-primary py-2.5 text-sm font-bold text-white transition-all hover:bg-soc-primary-dark disabled:opacity-50"
             onClick={() => void save()}
           >
             {busy ? "Saving…" : "Save Changes"}

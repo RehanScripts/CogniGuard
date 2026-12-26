@@ -2,7 +2,7 @@
   "name": "@cogniguard/bank-dashboard",
   "version": "0.1.0",
   "private": true,
-  "description": "CogniGuard Fraud-Ops / SOC dashboard (Phase 11) -- live event feed, per-user drilldown, reason-code explanations, case management, policy tuning.",
+  "description": "CogniGuard Fraud-Ops / SOC dashboard -- live event feed, per-user drilldown, reason-code explanations, case management, policy tuning.",
   "type": "module",
   "scripts": {
     "dev": "vite --host",

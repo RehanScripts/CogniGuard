@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Customer profile screen (Phase 31) -- parity with web-app/src/pages/Profile.tsx.
+/** Customer profile screen -- parity with web-app/src/pages/Profile.tsx.
  * Shows avatar initials, personal info, linked accounts, and a security-settings
  * navigation shortcut. Reads /api/v1/banking/profile + /api/v1/banking/accounts. */
 class ProfileActivity : MonitoredSessionActivity() {
@@ -36,7 +36,7 @@ class ProfileActivity : MonitoredSessionActivity() {
         super.onCreate(savedInstanceState)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_profile)
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
 
         sessionToken = intent.getStringExtra(EXTRA_SESSION_TOKEN)
         username = intent.getStringExtra(EXTRA_USERNAME) ?: "genuine"
@@ -97,7 +97,7 @@ class ProfileActivity : MonitoredSessionActivity() {
                     statusChip.text = accountStatus.replaceFirstChar { it.uppercaseChar() }
                     val isActive = accountStatus.lowercase() == "active"
                     statusChip.setTextColor(
-                        ContextCompat.getColor(this@ProfileActivity, if (isActive) R.color.success_green else R.color.cbi_accent)
+                        ContextCompat.getColor(this@ProfileActivity, if (isActive) R.color.success_green else R.color.bank_accent)
                     )
 
                     // Personal info rows
@@ -131,7 +131,7 @@ class ProfileActivity : MonitoredSessionActivity() {
                     val empty = TextView(this@ProfileActivity)
                     empty.text = "No linked accounts found."
                     empty.textSize = 13f
-                    empty.setTextColor(ContextCompat.getColor(this@ProfileActivity, R.color.cbi_text_muted))
+                    empty.setTextColor(ContextCompat.getColor(this@ProfileActivity, R.color.bank_text_muted))
                     accountsContainer.addView(empty)
                 }
             } catch (e: Exception) {
@@ -173,13 +173,13 @@ class ProfileActivity : MonitoredSessionActivity() {
         val typeLabel = TextView(this)
         typeLabel.text = "${accType.replaceFirstChar { it.uppercaseChar() }} Account"
         typeLabel.textSize = 14f
-        typeLabel.setTextColor(ContextCompat.getColor(this, R.color.cbi_text))
+        typeLabel.setTextColor(ContextCompat.getColor(this, R.color.bank_text))
         typeLabel.setTypeface(typeLabel.typeface, android.graphics.Typeface.BOLD)
         val maskedLabel = TextView(this)
         maskedLabel.text = masked
         maskedLabel.textSize = 12f
         maskedLabel.typeface = android.graphics.Typeface.MONOSPACE
-        maskedLabel.setTextColor(ContextCompat.getColor(this, R.color.cbi_text_muted))
+        maskedLabel.setTextColor(ContextCompat.getColor(this, R.color.bank_text_muted))
         textCol.addView(typeLabel)
         textCol.addView(maskedLabel)
 
@@ -191,7 +191,7 @@ class ProfileActivity : MonitoredSessionActivity() {
         val balanceView = TextView(this)
         balanceView.text = amount
         balanceView.textSize = 15f
-        balanceView.setTextColor(ContextCompat.getColor(this, R.color.cbi_primary))
+        balanceView.setTextColor(ContextCompat.getColor(this, R.color.bank_primary))
         balanceView.setTypeface(balanceView.typeface, android.graphics.Typeface.BOLD)
         val balParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         balParams.marginStart = BankingViews.dp(this, 8)

@@ -1,5 +1,5 @@
-"""Load CMU/HMOG/INB_REQ_LOG/TXN_HISTORY_UPI_FIN into S3 parquet partitions
-(Implementation.md Phase 5). Runnable standalone:  python -m scripts.load_datasets
+"""Load CMU/HMOG/synthetic-transaction datasets into S3 parquet partitions
+. Runnable standalone:  python -m scripts.load_datasets
 """
 
 from __future__ import annotations
@@ -7,8 +7,7 @@ from __future__ import annotations
 import logging
 import os
 
-from app.services.feature_reader import ODD_TIME_HOURS
-from training.datasets import cmu, hmog, inb, txn
+from training.datasets import cmu, hmog, txn
 from training.s3_io import write_parquet
 
 logger = logging.getLogger("cogniguard.load_datasets")
@@ -27,24 +26,20 @@ def load_cmu() -> str:
 
 
 def load_hmog() -> str:
-    cleaned = hmog.clean(hmog.load(_path("hmog_features.csv")))
+    path = _path("hmog_features.csv")
+    if not os.path.exists(path):  # not redistributable, see training/datasets/synthetic_touch.py
+        path = _path("synthetic_touch_sessions.csv")
+    cleaned = hmog.clean(hmog.load(path))
     return write_parquet(cleaned, f"{PREFIX}/hmog/behavior.parquet")
 
 
-def load_inb() -> str:
-    sessions = inb.session_features(
-        inb.load(_path("INB_REQ_LOG.csv")), odd_time_hours=ODD_TIME_HOURS
-    )
-    return write_parquet(sessions, f"{PREFIX}/inb/sessions.parquet")
-
-
 def load_txn() -> str:
-    features = txn.feature_frame(txn.load(_path("TXN_HISTORY_UPI_FIN.csv")))
+    features = txn.feature_frame(txn.load(_path("synthetic_transactions.csv")))
     return write_parquet(features, f"{PREFIX}/txn/transactions.parquet")
 
 
 def load_all() -> dict[str, str]:
-    loaders = {"cmu": load_cmu, "hmog": load_hmog, "inb": load_inb, "txn": load_txn}
+    loaders = {"cmu": load_cmu, "hmog": load_hmog, "txn": load_txn}
     written = {}
     for name, loader in loaders.items():
         uri = loader()

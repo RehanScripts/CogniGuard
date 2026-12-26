@@ -2,11 +2,13 @@ package com.cogniguard.demoapp
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.InputType
 import android.util.Base64
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -29,7 +31,7 @@ import org.json.JSONObject
 import java.time.Instant
 
 /** Demo IB app transfer screen -- parity with `web-app/src/pages/Payment.tsx`
- * (Implementation.md Phase 18): beneficiary VPA + amount, `POST /api/v1/payment/score`,
+ *: beneficiary VPA + amount, `POST /api/v1/payment/score`,
  * and interactive panels for whichever `txn_controls` fired. `coercionPanel`/
  * `manualAmountPanel` mirror `CoercionCheck.tsx`/`ManualAmountEntry.tsx`: both are resolved
  * entirely client-side against the one `scorePayment` response already received (no second
@@ -80,7 +82,7 @@ class TransferActivity : MonitoredSessionActivity() {
         super.onCreate(savedInstanceState)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_transfer)
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
         sessionToken = intent.getStringExtra(EXTRA_SESSION_TOKEN)
         username = intent.getStringExtra(EXTRA_USERNAME) ?: "genuine"
 
@@ -147,7 +149,7 @@ class TransferActivity : MonitoredSessionActivity() {
             confirmedManualAmount = false
             manualAmountInput.setText("")
 
-            // UPI payments go through the adaptive pre-PIN re-auth gate (Phase B3).
+            // UPI payments go through the adaptive pre-PIN re-auth gate.
             if (transferType == "UPI") {
                 pendingAmount = amount
                 pendingBeneficiary = beneficiary
@@ -240,8 +242,7 @@ class TransferActivity : MonitoredSessionActivity() {
     /** `verify` on a transfer (parity with `LoginActivity.handleVerify`): phishing-
      * resistant factors go through a real BiometricPrompt (fingerprint sensor or face
      * unlock -- whichever the device has enrolled, the gateway only knows "FINGERPRINT"/
-     * "PASSKEY"); OTP/MPIN/VOICE_READBACK fall back to the demo code the gateway
-     * accepts. The resolved response feeds back into `renderResult` so any still-
+     * "PASSKEY"); everything else asks the customer for the code they were sent. The resolved response feeds back into `renderResult` so any still-
      * pending coercion/manual-amount/cooling controls continue exactly as before. */
     private fun handleVerify(body: JSONObject) {
         val stepUp = body.optJSONObject("step_up")
@@ -255,9 +256,22 @@ class TransferActivity : MonitoredSessionActivity() {
         if (factor == "FINGERPRINT" || factor == "FACE" || factor == "PASSKEY") {
             promptBiometric(factor, challengeId) { assertion -> submitPaymentStepUp(challengeId, assertion) }
         } else {
-            // Demo OTP/MPIN code (gateway accepts "123456"); see web StepUp parity.
-            submitPaymentStepUp(challengeId, "123456")
+            promptOneTimeCode(challengeId)
         }
+    }
+
+    /** The customer types the code from their email; the app never fills it in for them. */
+    private fun promptOneTimeCode(challengeId: String) {
+        val input = EditText(this)
+        input.inputType = InputType.TYPE_CLASS_NUMBER
+        input.hint = "6-digit code"
+        AlertDialog.Builder(this)
+            .setTitle("Verify it's you")
+            .setMessage("Enter the code we sent to your registered email.")
+            .setView(input)
+            .setPositiveButton("Verify") { _, _ -> submitPaymentStepUp(challengeId, input.text.toString().trim()) }
+            .setNegativeButton("Cancel") { _, _ -> resultText.text = "Transfer not verified." }
+            .show()
     }
 
     /** Real BiometricPrompt with CryptoObject: the KeyStore private key (setUserAuthenticationRequired=true)
@@ -303,7 +317,7 @@ class TransferActivity : MonitoredSessionActivity() {
     private fun submitPaymentStepUp(challengeId: String, assertion: String) {
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                val res = withContext(Dispatchers.IO) { client.verifyPaymentStepUp(challengeId, assertion) }
+                val res = withContext(Dispatchers.IO) { client.verifyPaymentStepUp(sessionToken.orEmpty(), challengeId, assertion) }
                 when (res.body.optString("action")) {
                     "allow" -> renderResult(res.body)
                     "block" -> resultText.text = "Verification failed -- transfer denied."

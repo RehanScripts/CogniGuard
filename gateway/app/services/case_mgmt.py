@@ -1,9 +1,8 @@
-"""Fraud-ops case lifecycle + analyst actions + label feedback to S3 (Implementation.md
-Phase 9). Cases open automatically on `block`/`very_high` outcomes from any scoring
+"""Fraud-ops case lifecycle + analyst actions + label feedback to S3. Cases open automatically on
+`block`/`very_high` outcomes from any scoring
 flow (login/payment/continuous re-scoring); analysts then assign/note/resolve them, and
-a `confirmed_fraud`/`false_positive` resolution writes one labeled row to S3 for Phase
-12's weekly XGBoost retrain -- the feedback loop CLAUDE.md §6 describes but no phase
-has written to yet.
+a `confirmed_fraud`/`false_positive` resolution writes one labeled row to S3 as
+feedback for the next XGBoost retrain.
 """
 
 from __future__ import annotations

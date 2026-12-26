@@ -4,17 +4,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Legacy CBI tokens (preserved for backward-compat)
-        cbi: {
-          primary: "#176FC1",
-          "primary-dark": "#125A9C",
-          "primary-light": "#E8F1FA",
-          accent: "#CE0F3E",
-          "accent-dark": "#A60C32",
-          surface: "#F4F6F8",
-          text: "#1A2330",
-        },
-        // SOC professional light palette — shared with web-app Heritage Trust Bank tokens
+        // SOC professional light palette
         soc: {
           bg: "#F2F5F8",
           surface: "#FFFFFF",
@@ -22,10 +12,11 @@ export default {
           border: "#E2E8F0",
           text: "#1A2330",
           muted: "#64748B",
-          primary: "#176FC1",
-          "primary-light": "#E8F1FA",
-          accent: "#CE0F3E",
-          "accent-light": "#FDEEF2",
+          primary: "#0f766e",
+          "primary-dark": "#0b5d57",
+          "primary-light": "#e3f4f1",
+          accent: "#b42318",
+          "accent-light": "#fdeceb",
           success: "#15803D",
           "success-light": "#DCFCE7",
           warning: "#B45309",

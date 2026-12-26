@@ -9,11 +9,7 @@ from ..db import Base
 
 
 class Analyst(Base):
-    """Fraud-ops staff (admin/analyst), distinct from the customer `User` table --
-    Phase 30, fulfilling CLAUDE.md §8's "role-scoped JWT" requirement for admin
-    endpoints that no earlier phase implemented. A 17th table beyond the canonical
-    16 (PRD §17.1), the same documented-exception pattern as Phase 28's banking
-    tables."""
+    """Fraud-ops staff (admin or analyst), kept apart from the customer `User` table."""
 
     __tablename__ = "analysts"
 

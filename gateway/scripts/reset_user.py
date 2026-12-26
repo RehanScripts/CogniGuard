@@ -1,7 +1,7 @@
 """Reset all data for a specific demo user by username (case-insensitive).
 
 Usage (inside the gateway container):
-    python -m scripts.reset_user --username rehan
+    python -m scripts.reset_user --username alice
 
 Safe to run repeatedly. Does NOT touch:
   - Other users' data
@@ -21,7 +21,8 @@ from sqlalchemy import delete, select
 from app.db import SessionLocal
 from app.models.governance import AuditLog, Case
 from app.models.scoring import Decision, RiskScore
-from app.models.session import LoginEvent, Session as SessionModel
+from app.models.session import LoginEvent
+from app.models.session import Session as SessionModel
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.redis_client import redis_client

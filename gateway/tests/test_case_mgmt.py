@@ -1,4 +1,4 @@
-"""Phase 9 acceptance check (Implementation.md lines 559-567): cases auto-open on
+"""Cases auto-open on
 `block`/`very_high`, analyst resolution writes a labeled row to S3, and `/admin/cases`
 GET/PATCH are wired to the same service.
 """
@@ -15,13 +15,13 @@ from app.config import settings
 from app.db import SessionLocal
 from app.kafka_client import ping as kafka_ping
 from app.main import app
+from app.models.user import User
 from app.redis_client import ping as redis_ping
 from app.s3_client import get_s3
 from app.s3_client import ping as s3_ping
 from app.schemas.admin import CaseUpdate
 from app.services import case_mgmt
 from app.utils import security
-from app.models.user import User
 from scripts.seed_demo import ADMIN_EMAIL, ADMIN_PASSWORD
 
 pytestmark = pytest.mark.skipif(

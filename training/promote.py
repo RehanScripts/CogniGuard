@@ -1,8 +1,7 @@
-"""Model promotion / rollback (Implementation.md Phase 12): flips `model_registry.stage`
+"""Model promotion / rollback: flips `model_registry.stage`
 for an existing row -- no re-training, no artifact movement, just the DB-side governance
 state change `gateway/app/scoring/registry.py:Registry.get()` reads at inference. Every
-flip writes one `audit_logs` row, per CLAUDE.md invariant 7 ("every decision persists
-immutably with reason codes") extended here to model-governance decisions.
+flip writes one `audit_logs` row.
 
 `training/registry.py:register_model()` is the *write-new-row* path (training scripts);
 this module only ever flips `stage` on rows that already exist.
@@ -136,7 +135,9 @@ def rollback(model_name: str, version: str) -> ModelRegistry:
         return target
 
 
-def promote_from_benchmark(report_path: pathlib.Path = _BENCHMARK_REPORT_PATH) -> list[ModelRegistry]:
+def promote_from_benchmark(
+    report_path: pathlib.Path = _BENCHMARK_REPORT_PATH,
+) -> list[ModelRegistry]:
     """Read benchmark_report.json, resolve the winner per track, and promote each
     to production.  Track1 winner → lstm_autoencoder / isolation_forest;
     track2 winner → xgboost_txn.  Skips a track if no staging row exists."""

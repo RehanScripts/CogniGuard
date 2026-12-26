@@ -82,7 +82,7 @@ export default function Policy() {
       <div className="flex items-center gap-4">
         <button
           type="button"
-          className="rounded-lg bg-soc-primary px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-cbi-primary-dark active:scale-[0.98]"
+          className="rounded-lg bg-soc-primary px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-soc-primary-dark active:scale-[0.98]"
           onClick={() => void save()}
         >
           Save Policy

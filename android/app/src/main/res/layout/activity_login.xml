@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Parity with web-app/src/pages/Login.tsx (Implementation.md Phase 18): username,
-     password, sign-in button, status line. Reskinned (Phase 31 CBI reference) to a
+<!-- Parity with web-app/src/pages/Login.tsx: username,
+     password, sign-in button, status line. Styled to a
      centered rounded card with pill inputs/button; ids unchanged, same Kotlin wiring.
 
      Re-auth panel (Phase adaptive): shown when action=verify; hidden by default.
@@ -9,7 +9,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/cbi_surface"
+    android:background="@color/bank_surface"
     android:fillViewport="true">
 
     <LinearLayout
@@ -54,7 +54,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/app_name"
-                        android:textColor="@color/cbi_primary"
+                        android:textColor="@color/bank_primary"
                         android:textSize="22sp"
                         android:textStyle="bold" />
 
@@ -65,7 +65,7 @@
                         android:letterSpacing="0.1"
                         android:text="Secure Portal Access"
                         android:textAllCaps="true"
-                        android:textColor="@color/cbi_text_muted"
+                        android:textColor="@color/bank_text_muted"
                         android:textSize="11sp" />
                 </LinearLayout>
 
@@ -73,7 +73,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Username"
-                    android:textColor="@color/cbi_text_muted"
+                    android:textColor="@color/bank_text_muted"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
@@ -86,9 +86,9 @@
                     app:boxCornerRadiusBottomStart="14dp"
                     app:boxCornerRadiusTopEnd="14dp"
                     app:boxCornerRadiusTopStart="14dp"
-                    app:boxStrokeColor="@color/cbi_primary"
+                    app:boxStrokeColor="@color/bank_primary"
                     app:startIconDrawable="@drawable/ic_person"
-                    app:startIconTint="@color/cbi_text_muted">
+                    app:startIconTint="@color/bank_text_muted">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/usernameInput"
@@ -103,7 +103,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:text="Password"
-                    android:textColor="@color/cbi_text_muted"
+                    android:textColor="@color/bank_text_muted"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
@@ -116,10 +116,10 @@
                     app:boxCornerRadiusBottomStart="14dp"
                     app:boxCornerRadiusTopEnd="14dp"
                     app:boxCornerRadiusTopStart="14dp"
-                    app:boxStrokeColor="@color/cbi_primary"
+                    app:boxStrokeColor="@color/bank_primary"
                     app:endIconMode="password_toggle"
                     app:startIconDrawable="@drawable/ic_lock"
-                    app:startIconTint="@color/cbi_text_muted">
+                    app:startIconTint="@color/bank_text_muted">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/passwordInput"
@@ -149,7 +149,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="New customer? "
-                        android:textColor="@color/cbi_text_muted"
+                        android:textColor="@color/bank_text_muted"
                         android:textSize="13sp" />
 
                     <TextView
@@ -157,7 +157,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Create Account"
-                        android:textColor="@color/cbi_primary"
+                        android:textColor="@color/bank_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -168,27 +168,27 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:gravity="center"
-                    android:textColor="@color/cbi_accent"
+                    android:textColor="@color/bank_accent"
                     android:textSize="13sp" />
 
-                <!-- "Security Profile Calibration N/10" banner : enrollment progress (Phase 21). -->
+                <!-- "Security Profile Calibration N/10" banner : enrollment progress. -->
                 <TextView
                     android:id="@+id/calibrationText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:gravity="center"
-                    android:textColor="@color/cbi_primary_dark"
+                    android:textColor="@color/bank_primary_dark"
                     android:textSize="12sp" />
 
-                <!-- Identity-gated Trust Score + behavior match (Phase 20-22). -->
+                <!-- Identity-gated Trust Score + behavior match. -->
                 <TextView
                     android:id="@+id/trustText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:gravity="center"
-                    android:textColor="@color/cbi_text"
+                    android:textColor="@color/bank_text"
                     android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -240,7 +240,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Additional Verification Required"
-                            android:textColor="@color/cbi_text"
+                            android:textColor="@color/bank_text"
                             android:textSize="14sp"
                             android:textStyle="bold" />
 
@@ -252,7 +252,7 @@
                             android:layout_marginTop="2dp"
                             android:text="Risk Level: Medium"
                             android:textSize="12sp"
-                            android:textColor="@color/cbi_accent" />
+                            android:textColor="@color/bank_accent" />
                     </LinearLayout>
 
                     <!-- Risk badge chip -->
@@ -263,7 +263,7 @@
                         android:text="MEDIUM"
                         android:textSize="10sp"
                         android:textColor="@color/white"
-                        app:chipBackgroundColor="@color/cbi_accent"
+                        app:chipBackgroundColor="@color/bank_accent"
                         app:chipCornerRadius="12dp" />
                 </LinearLayout>
 
@@ -276,7 +276,7 @@
                     android:background="#FFF8F0"
                     android:padding="12dp"
                     android:text="Our security system detected unusual patterns in this session. Please complete the verification steps below to continue."
-                    android:textColor="@color/cbi_text_muted"
+                    android:textColor="@color/bank_text_muted"
                     android:textSize="12sp" />
 
                 <!-- Step indicator (for 2FA: Step 1/2 OTP → Step 2/2 Biometric) -->
@@ -312,7 +312,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:text="OTP"
-                            android:textColor="@color/cbi_primary"
+                            android:textColor="@color/bank_primary"
                             android:textSize="10sp" />
                     </LinearLayout>
 
@@ -322,7 +322,7 @@
                         android:layout_width="48dp"
                         android:layout_height="2dp"
                         android:layout_marginHorizontal="8dp"
-                        android:background="@color/cbi_text_muted" />
+                        android:background="@color/bank_text_muted" />
 
                     <!-- Step 2 bubble -->
                     <LinearLayout
@@ -349,7 +349,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:text="Biometric"
-                            android:textColor="@color/cbi_text_muted"
+                            android:textColor="@color/bank_text_muted"
                             android:textSize="10sp" />
                     </LinearLayout>
                 </LinearLayout>
@@ -366,7 +366,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="One-Time Password"
-                        android:textColor="@color/cbi_text_muted"
+                        android:textColor="@color/bank_text_muted"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         android:layout_marginBottom="6dp" />
@@ -379,9 +379,9 @@
                         app:boxCornerRadiusBottomStart="14dp"
                         app:boxCornerRadiusTopEnd="14dp"
                         app:boxCornerRadiusTopStart="14dp"
-                        app:boxStrokeColor="@color/cbi_primary"
+                        app:boxStrokeColor="@color/bank_primary"
                         app:startIconDrawable="@drawable/ic_lock"
-                        app:startIconTint="@color/cbi_text_muted">
+                        app:startIconTint="@color/bank_text_muted">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/reAuthOtpInput"
@@ -419,7 +419,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="Biometric Verification"
-                        android:textColor="@color/cbi_text_muted"
+                        android:textColor="@color/bank_text_muted"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         android:layout_marginBottom="8dp" />
@@ -459,7 +459,7 @@
                     android:layout_marginTop="12dp"
                     android:gravity="center"
                     android:textSize="13sp"
-                    android:textColor="@color/cbi_accent"
+                    android:textColor="@color/bank_accent"
                     android:visibility="gone" />
 
                 <!-- Retry count (shown after first failure) -->
@@ -470,7 +470,7 @@
                     android:layout_marginTop="4dp"
                     android:gravity="center"
                     android:textSize="11sp"
-                    android:textColor="@color/cbi_text_muted"
+                    android:textColor="@color/bank_text_muted"
                     android:visibility="gone" />
 
                 <!-- Cancel / return to login -->
@@ -481,7 +481,7 @@
                     android:layout_marginTop="16dp"
                     android:gravity="center"
                     android:text="Cancel and return to login"
-                    android:textColor="@color/cbi_primary"
+                    android:textColor="@color/bank_primary"
                     android:textSize="12sp"
                     android:textStyle="italic" />
 
@@ -495,7 +495,7 @@
             android:letterSpacing="0.15"
             android:text="SECURE CONNECT"
             android:textAllCaps="true"
-            android:textColor="@color/cbi_text_muted"
+            android:textColor="@color/bank_text_muted"
             android:textSize="10sp" />
     </LinearLayout>
 </ScrollView>

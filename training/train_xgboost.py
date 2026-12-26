@@ -1,15 +1,12 @@
-"""Supervised XGBoost fraud classifier (Implementation.md Phase 5).
+"""Supervised XGBoost fraud classifier: the second stage of the scoring stack.
 
-Trains on `TXN_HISTORY_UPI_FIN`, which carries no fraud label, so the PRD §6.6 heuristic
-(`is_new_payee AND amount_zscore > 2 AND odd_time` -> synthetic fraud) supplies the
-target. `behavior_score` is part of the input schema (the stacked IF output,
-Architecture §5.2/§9.1) but `TXN_HISTORY_UPI_FIN` is a backend transaction log with no
-paired client-side telemetry, so it's set to a neutral 0.5 for every training row here —
-at serve time this column carries the live IsolationForest `Behavior_Score` from
-`feature_reader`; a future dataset with paired behavioral telemetry should replace this
-placeholder. `INB_REQ_LOG`'s session features (Phase 5's other adapter) aren't joined in
-here: the two sample extracts use disjoint user/account id namespaces, so there's no
-real key to join on in this sample data.
+Trains on ``SAMPLE_DATA/synthetic_transactions.csv`` (see ``datasets/synthetic_txn.py``).
+Each row pairs transaction context with a ``behavior_score``, the same [0,1] anomaly value
+the behavioural models produce online, so the classifier genuinely learns to combine the
+two. Payers are split by group: no payer appears in both train and test.
+
+The metrics logged here describe *synthetic* data. They show the pipeline learns the
+injected patterns; they are not an estimate of real-world fraud detection performance.
 
 Runnable standalone:  python -m training.train_xgboost
 """
@@ -19,13 +16,13 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import logging
-import math
 import os
 
+import numpy as np
 import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import train_test_split
+from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.model_selection import GroupShuffleSplit
 from xgboost import XGBClassifier
 
 from app.config import settings
@@ -44,51 +41,69 @@ FEATURE_COLUMNS = [
     "odd_time",
     "behavior_score",
 ]
-NEUTRAL_BEHAVIOR_SCORE = 0.5  # no paired telemetry in TXN_HISTORY_UPI_FIN — see module docstring
-MIN_POSITIVES_FOR_CALIBRATION = 6
+# More anomalous behaviour, a more unusual amount, a burst of payments or a new payee must
+# never *lower* the score. Raw rupee amounts stay unconstrained: they depend on the payer.
+MONOTONE_CONSTRAINTS = {
+    "amount_zscore": 1,
+    "velocity_1h": 1,
+    "is_new_payee": 1,
+    "beneficiary_risk": 1,
+    "odd_time": 1,
+    "behavior_score": 1,
+}
+TEST_FRACTION = 0.25
 
 
-def _prepare(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    df["is_new_payee"] = df["is_new_payee"].astype(int)
-    df["odd_time"] = df["odd_time"].astype(int)
-    df["behavior_score"] = NEUTRAL_BEHAVIOR_SCORE
-    return df
+def prepare(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    return df[FEATURE_COLUMNS].astype(float).to_numpy(), df["label"].to_numpy(int)
+
+
+def split_by_payer(df: pd.DataFrame, *, seed: int = 42) -> tuple[pd.DataFrame, pd.DataFrame]:
+    splitter = GroupShuffleSplit(n_splits=1, test_size=TEST_FRACTION, random_state=seed)
+    train_idx, test_idx = next(splitter.split(df, groups=df["payer_id"]))
+    return df.iloc[train_idx], df.iloc[test_idx]
+
+
+def build_model(*, monotone: bool = True) -> CalibratedClassifierCV:
+    base = XGBClassifier(
+        n_estimators=200,
+        max_depth=4,
+        learning_rate=0.08,
+        subsample=0.9,
+        min_child_weight=2,
+        eval_metric="logloss",
+        random_state=42,
+        n_jobs=1,
+        monotone_constraints=(
+            tuple(MONOTONE_CONSTRAINTS.get(c, 0) for c in FEATURE_COLUMNS) if monotone else None
+        ),
+    )
+    return CalibratedClassifierCV(base, method="sigmoid", cv=3)
+
+
+def evaluate(train: pd.DataFrame, test: pd.DataFrame, *, drop: str | None = None) -> dict:
+    """Held-out ROC-AUC / PR-AUC. ``drop`` neutralises one feature for ablation."""
+    train, test = train.copy(), test.copy()
+    if drop:
+        train[drop], test[drop] = 0.5, 0.5
+    x_train, y_train = prepare(train)
+    x_test, y_test = prepare(test)
+    p = build_model().fit(x_train, y_train).predict_proba(x_test)[:, 1]
+    return {
+        "roc_auc": float(roc_auc_score(y_test, p)),
+        "pr_auc": float(average_precision_score(y_test, p)),
+    }
 
 
 def main(*, stage: str = "production") -> dict:
-    df = _prepare(s3_io.read_parquet("training/txn/transactions.parquet"))
-    X = df[FEATURE_COLUMNS].to_numpy(float)
-    y = df["label"].to_numpy(int)
-    n_pos = int(y.sum())
-    logger.info("training rows=%d positives=%d (heuristic label)", len(y), n_pos)
+    df = s3_io.read_parquet("training/txn/transactions.parquet")
+    train, test = split_by_payer(df)
+    held_out = evaluate(train, test)
+    ablation = evaluate(train, test, drop="behavior_score")
+    logger.info("held-out (synthetic): %s | without behavior_score: %s", held_out, ablation)
 
-    stratify = y if n_pos >= 2 and (len(y) - n_pos) >= 2 else None
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.25, random_state=42, stratify=stratify
-    )
-
-    base = XGBClassifier(
-        n_estimators=200, max_depth=4, learning_rate=0.1, eval_metric="logloss", random_state=42
-    )
-    calibrated = n_pos >= MIN_POSITIVES_FOR_CALIBRATION
-    if calibrated:
-        model = CalibratedClassifierCV(base, method="sigmoid", cv=3)
-        model.fit(X_train, y_train)
-    else:
-        logger.warning(
-            "only %d positives from the heuristic label — skipping probability calibration", n_pos
-        )
-        model = base.fit(X_train, y_train)
-
-    auc: float | None = None
-    if len(set(y_test)) > 1:
-        auc = float(roc_auc_score(y_test, model.predict_proba(X_test)[:, 1]))
-    else:
-        logger.warning("test split has a single class — AUC undefined")
-    if auc is not None and math.isnan(auc):
-        auc = None
-    logger.info("held-out AUC: %s", auc)
+    x, y = prepare(df)
+    model = build_model().fit(x, y)  # ship a model fitted on every row
 
     version = f"xgboost_txn@{dt.date.today().isoformat()}"
     artifact_uri = s3_io.write_joblib(
@@ -97,22 +112,25 @@ def main(*, stage: str = "production") -> dict:
         local_path=os.path.join(settings.model_dir, "xgboost_txn", version, "model.joblib"),
     )
     metrics = {
-        "auc": auc,
-        "n_train": len(X_train),
-        "n_test": len(X_test),
-        "n_positive": n_pos,
-        "calibrated": calibrated,
+        "dataset": "synthetic",
+        **held_out,
+        "pr_auc_without_behavior": ablation["pr_auc"],
+        "test_fraud_rate": float(test["label"].mean()),
+        "n_train": len(train),
+        "n_test": len(test),
+        "n_positive": int(y.sum()),
+        "calibrated": True,
         "feature_columns": FEATURE_COLUMNS,
     }
     registry.register_model(
         model_name="xgboost_txn",
-        model_type="xgboost.XGBClassifier" + ("+CalibratedClassifierCV" if calibrated else ""),
+        model_type="XGBClassifier+sigmoid",
         version=version,
         artifact_uri=artifact_uri,
         metrics=metrics,
         stage=stage,
     )
-    return {"version": version, "artifact_uri": artifact_uri, "auc": auc, "n_positive": n_pos}
+    return {"version": version, "artifact_uri": artifact_uri, **metrics}
 
 
 if __name__ == "__main__":
@@ -125,6 +143,5 @@ if __name__ == "__main__":
         help="register the trained model as a challenger (staging) or champion (production)",
     )
     args = parser.parse_args()
-    result = main(stage=args.stage)
-    for key, value in result.items():
+    for key, value in main(stage=args.stage).items():
         print(f"{key}: {value}")

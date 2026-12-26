@@ -1,4 +1,4 @@
-"""BehaviorPayload (client → gateway) — Architecture §5.1.
+"""BehaviorPayload (client → gateway)
 
 Accepts EITHER raw modality blocks (web) OR `derived_features` (mobile edge) via the
 same contract. Never carries the key character of a secret field (password timings only).
@@ -61,7 +61,7 @@ class ContextBlock(BaseModel):
 class BehaviorPayload(BaseModel):
     channel: Channel
     source: Source = "web_sdk"
-    # Telemetry integrity binding (NFR-5)
+    # Telemetry integrity binding
     nonce: str
     seq: int
     ts: str  # client ISO8601 timestamp (skew-checked)
@@ -76,9 +76,9 @@ class BehaviorPayload(BaseModel):
     touch: TouchBlock | None = None
     # mobile_edge: pre-computed features only (raw streams stay on device)
     derived_features: dict[str, float] | None = None
-    # mobile_edge: on-device LSTM Autoencoder output (Implementation.md Phase 14/18).
-    # Part of canonical_metrics()'s signed set (Phase 17) -- behavior-sdk's
-    # buildCanonicalMetricsTree() and the Kotlin SDK's Canonical.kt (Phase 18) must
+    # mobile_edge: on-device LSTM Autoencoder output.
+    # Part of canonical_metrics()'s signed set -- behavior-sdk's
+    # buildCanonicalMetricsTree() and the Kotlin SDK's Canonical.kt must
     # mirror this exactly.
     ae_recon_error: float | None = None
     ae_model_version: str | None = None

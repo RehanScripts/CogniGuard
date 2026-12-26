@@ -1,4 +1,4 @@
-"""Device Trust Engine (UPGRADE_PLAN.md Phase B1).
+"""Device Trust Engine.
 
 Computes device_trust ∈ [0, 100] and device_class from device and session-context
 signals that are already available in the hot-path feature reader (no extra Redis
@@ -22,7 +22,7 @@ from redis import Redis
 DeviceClass = Literal["trusted", "known", "new", "suspicious"]
 
 # Default trust budgets — mirrors policy.py's "device_trust" dict so tests and
-# callers that don't pass policy still get sensible values (NFR-4 fallback).
+# callers that don't pass policy still get sensible values.
 _BUDGET_DEFAULTS: dict[str, float] = {
     "rooted_ceiling": 10.0,
     "base_new": 35.0,
@@ -73,9 +73,9 @@ def compute(
             profile; None when no prior login exists (new user) — impossible
             travel check is skipped.
         biometric_bound: True when the device has a registered biometric key
-            (Phase C wires this; defaults to False until then).
+           .
         budgets: policy["device_trust"] dict — overrides default constants;
-            falls back to _BUDGET_DEFAULTS for any missing key (NFR-4).
+            falls back to _BUDGET_DEFAULTS for any missing key.
     """
     b: dict[str, float] = {**_BUDGET_DEFAULTS, **(budgets or {})}
 

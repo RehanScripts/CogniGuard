@@ -1,4 +1,4 @@
-"""CogniGuard Flink Feature Engine (Architecture §3.2 / §6).
+"""CogniGuard Flink Feature Engine.
 
 Consumes the 4 input Kafka topics and applies online-feature updates to the Redis
 feature store + mirrors raw events to S3. The transformation logic lives in `sinks.py`
@@ -43,9 +43,8 @@ class FeatureMapper(MapFunction):
     def open(self, runtime_context):
         import boto3
         import redis as redislib
-        from botocore.client import Config
-
         import sinks  # shipped via add_python_file
+        from botocore.client import Config
 
         self._sinks = sinks
         self.redis = redislib.Redis.from_url(

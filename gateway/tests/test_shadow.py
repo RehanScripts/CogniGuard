@@ -1,4 +1,4 @@
-"""Phase 12 acceptance check: shadow/challenger scoring is a safe no-op when no
+"""shadow/challenger scoring is a safe no-op when no
 staging row exists, and otherwise persists a flagged `RiskScore` row (`is_shadow=True`,
 the challenger's version) without ever writing a `Decision` row.
 """

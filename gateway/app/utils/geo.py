@@ -1,4 +1,4 @@
-"""Geo helpers for the gateway (Implementation.md Phase 5).
+"""Geo helpers for the gateway.
 
 Mirrors `flink-jobs/windows.py` byte-for-byte: the gateway computes `geohash` at
 read time to look up `user:{id}:known_geos` (written by Flink in the same encoding),

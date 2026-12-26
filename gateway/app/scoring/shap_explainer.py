@@ -1,8 +1,8 @@
-"""On-demand SHAP explanation for XGBoost fraud scores (Phase D4).
+"""On-demand SHAP explanation for XGBoost fraud scores.
 
 Runs TreeExplainer off the hot path only when an analyst requests an explanation via
 `POST /admin/explain/{score_id}`.  The live scoring path keeps its deterministic
-reason-code explainer (CLAUDE.md invariant 16).
+reason-code explainer.
 
 Import shap lazily so startup is not affected when the package is absent.
 """
@@ -33,12 +33,10 @@ def explain_score(
 ) -> ShapExplanationOut:
     """Return top-10 feature-importance entries for *score_id* + Groq narrative.
 
-    For login events the acted-on score is driven by the identity-gate trust components
-    (behavior_match, device_trust, AE/IF behavioral anomaly), not by XGBoost features.
-    XGBoost is trained on transaction data with behavior_score=0.5 constant, so its SHAP
-    values are trivially ~0 on all-zero login feature vectors.  We therefore compute a
-    trust-component pseudo-SHAP for login events so the SOC analyst sees the real drivers.
-    Transaction events still use TreeExplainer on the XGBoost model.
+    Payments go through the XGBoost model, so they get real SHAP values (`method =
+    "tree_shap"`). Logins are scored by the identity/context layer, not by a tree model;
+    for those the analyst gets a breakdown of its components, labelled `method =
+    "component_breakdown"` because it is indicative, not a SHAP computation.
 
     Raises ValueError if the score row is not found.
     """
@@ -54,8 +52,10 @@ def explain_score(
     if row.entity_type == "login":
         top_features = _login_trust_features(row)
         model_version = row.model_version
+        method = "component_breakdown"
     else:
         top_features, model_version = _xgb_shap_features(row, registry, db)
+        method = "tree_shap"
 
     ctx = _build_groq_context(row, db)
     from ..services import groq_explain
@@ -67,6 +67,7 @@ def explain_score(
     return ShapExplanationOut(
         score_id=score_id,
         model_version=model_version,
+        method=method,
         top_features=top_features,
         ai_explanation=ai_text,
     )
@@ -138,98 +139,42 @@ def _login_trust_features(row: RiskScore) -> list[ShapFeatureOut]:
 def _xgb_shap_features(
     row: RiskScore, registry: Registry, db: DbSession
 ) -> tuple[list[ShapFeatureOut], str | None]:
-    """TreeExplainer SHAP for transaction events, with pseudo-SHAP fallback.
-
-    The XGBoost model was trained with behavior_score=0.5 constant for all rows
-    (TXN_HISTORY_UPI_FIN has no paired telemetry), so TreeExplainer output is
-    near-zero on that feature.  When all SHAP values are < 0.001 (degenerate model
-    or missing feature reconstruction), we fall back to a risk-context pseudo-SHAP
-    that gives analysts meaningful bars without requiring the live Redis features.
-    """
-    xgb_model = _load_xgb(registry)
-    if xgb_model is None:
-        raise ValueError("xgboost_txn model not loaded in registry")
-
+    """TreeExplainer SHAP values (log-odds) for a payment score, averaged over the
+    calibrated classifier's cross-validation folds."""
     from training.train_xgboost import FEATURE_COLUMNS
 
-    feature_values = _reconstruct_features(row, FEATURE_COLUMNS, db)
+    loaded = _load_xgb(registry)
+    if loaded is None:
+        raise ValueError("xgboost_txn model not loaded in registry")
+    features = _stored_features(row, db)
 
-    # Try TreeExplainer first
-    tree_sv: list[float] | None = None
-    try:
-        import shap  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    import shap  # noqa: PLC0415 -- heavy, analyst-only
 
-        row_arr = [[feature_values.get(col, 0.0) for col in FEATURE_COLUMNS]]
-        raw_model = xgb_model.model if hasattr(xgb_model, "model") else xgb_model
-        if hasattr(raw_model, "estimators_"):
-            inner = raw_model.estimators_[0]
-            raw_model = getattr(inner, "estimator", inner)
-        elif hasattr(raw_model, "base_estimator"):
-            raw_model = raw_model.base_estimator
+    x = np.array([[float(features.get(c, 0.0)) for c in FEATURE_COLUMNS]])
+    folds = getattr(loaded.model, "calibrated_classifiers_", None)
+    trees = [f.estimator for f in folds] if folds else [loaded.model]
+    values = np.mean([shap.TreeExplainer(t).shap_values(x)[0] for t in trees], axis=0)
 
-        explainer = shap.TreeExplainer(raw_model)
-        sv_raw = explainer.shap_values(row_arr)
-        sv_arr = sv_raw[1][0] if isinstance(sv_raw, list) else sv_raw[0]
-        candidates = [float(v) for v in sv_arr]
-        if max(abs(v) for v in candidates) >= 0.001:
-            tree_sv = candidates
-    except Exception:
-        pass
-
-    if tree_sv is not None:
-        paired = sorted(
-            (
-                (FEATURE_COLUMNS[i], tree_sv[i], feature_values.get(FEATURE_COLUMNS[i]))
-                for i in range(len(FEATURE_COLUMNS))
-            ),
-            key=lambda x: abs(x[1]),
-            reverse=True,
-        )[:10]
-    else:
-        # Pseudo-SHAP: derive contributions from reconstructed features + risk context
-        paired = sorted(
-            _txn_pseudo_shap(feature_values, row).items(),
-            key=lambda kv: abs(kv[1]),
-            reverse=True,
-        )[:10]
-        paired = [(k, v, feature_values.get(k)) for k, v in paired]
-
+    ranked = sorted(zip(FEATURE_COLUMNS, values), key=lambda p: abs(p[1]), reverse=True)
     return [
-        ShapFeatureOut(feature=name, shap_value=sv_val, feature_value=fv)
-        for name, sv_val, fv in paired
-    ], xgb_model.version
+        ShapFeatureOut(
+            feature=name, shap_value=round(float(v), 4), feature_value=float(features.get(name, 0))
+        )
+        for name, v in ranked
+    ], loaded.version
 
 
-def _txn_pseudo_shap(fv: dict[str, float], row: RiskScore) -> dict[str, float]:
-    """Context-aware pseudo-SHAP for transactions when TreeExplainer is degenerate.
-
-    Positive = pushes toward fraud; negative = reduces fraud probability.
-    Magnitudes are calibrated so the total roughly matches the final_risk_score.
-    """
-    risk = float(row.final_risk_score or 50.0) / 100.0  # 0–1 scale
-    base = risk * 0.3  # overall budget shared among features
-
-    is_new = fv.get("is_new_payee", 0.0)
-    amt = fv.get("amount", 0.0)
-    amt_z = fv.get("amount_zscore", 0.0)
-    vel_1h = fv.get("velocity_1h", 1.0)
-    vel_24h = fv.get("velocity_24h", 3.0)
-    sum_24h = fv.get("amount_sum_24h", 0.0)
-    b_risk = fv.get("beneficiary_risk", 0.3)
-    odd = fv.get("odd_time", 0.0)
-    bs = fv.get("behavior_score", 0.5)
-
-    return {
-        "is_new_payee": round(is_new * base * 1.8, 3),
-        "beneficiary_risk": round((b_risk - 0.3) * base * 1.4, 3),
-        "amount": round(min(amt / 50_000.0, 1.0) * base * 1.2, 3),
-        "amount_zscore": round(max(amt_z, 0.0) * base * 0.9, 3),
-        "amount_sum_24h": round(min(sum_24h / 100_000.0, 1.0) * base * 0.7, 3),
-        "velocity_1h": round(max(vel_1h - 1, 0) * base * 0.6, 3),
-        "velocity_24h": round(max(vel_24h - 3, 0) * base * 0.4, 3),
-        "odd_time": round(odd * base * 0.5, 3),
-        "behavior_score": round((bs - 0.5) * base * 0.3, 3),
-    }
+def _stored_features(row: RiskScore, db: DbSession) -> dict[str, float]:
+    """The feature vector saved with the payment. Continuous re-scoring has no payment, so
+    behaviour is the only input that was not zero."""
+    txn = db.get(TransactionRow, row.entity_id) if row.entity_id else None
+    stored = (txn.decision_reason or {}).get("model_features") if txn is not None else None
+    if stored:
+        return stored
+    if txn is not None:
+        raise ValueError("this payment predates stored model features and cannot be explained")
+    return {"behavior_score": float(row.behavior_score or 0.0)}
 
 
 def _build_groq_context(row: RiskScore, db: DbSession) -> dict:
@@ -304,45 +249,3 @@ def _load_xgb(registry: Registry) -> Any | None:
         return registry.get("xgboost_txn")
     except Exception:
         return None
-
-
-def _reconstruct_features(
-    row: RiskScore, columns: list[str], db: DbSession | None = None
-) -> dict[str, float]:
-    """Build a best-effort feature dict from persisted score data + joined Transaction row.
-
-    `behavior_score` is always available from RiskScore.  Velocity/z-score features live
-    in Redis at score time and are not persisted; we approximate them from the transaction
-    data so the SHAP bars show meaningful contributions rather than all-zero bars.
-    """
-    mapping: dict[str, float] = {}
-
-    if row.behavior_score is not None:
-        mapping["behavior_score"] = float(row.behavior_score)
-
-    if db is not None and row.entity_type == "transaction" and row.entity_id is not None:
-        try:
-            txn = db.get(TransactionRow, _uuid.UUID(str(row.entity_id)))
-            if txn is not None:
-                amt = float(txn.amount) if txn.amount is not None else 0.0
-                mapping["amount"] = amt
-                mapping["is_new_payee"] = 1.0 if txn.is_new_payee else 0.0
-
-                # Approximate features that lived in Redis at score time.
-                # Typical UPI session: 1 txn/hr, 3/day; population mean ~₹2 500, std ~4 000.
-                _typical_amt = 2500.0
-                _amt_std = 4000.0
-                mapping["amount_zscore"] = (amt - _typical_amt) / _amt_std if _amt_std else 0.0
-                mapping["velocity_1h"] = 1.0
-                mapping["velocity_24h"] = 3.0
-                mapping["amount_sum_24h"] = amt
-                # New-payee inherits higher beneficiary risk; known payees start at 0.3
-                mapping["beneficiary_risk"] = 0.7 if txn.is_new_payee else 0.3
-
-                if row.scored_at is not None:
-                    h = row.scored_at.hour
-                    mapping["odd_time"] = 1.0 if (h < 6 or h >= 22) else 0.0
-        except Exception:
-            pass
-
-    return mapping

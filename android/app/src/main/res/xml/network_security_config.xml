@@ -16,7 +16,5 @@
         <domain includeSubdomains="false">10.0.2.2</domain>
         <!-- Local development via hostname -->
         <domain includeSubdomains="false">localhost</domain>
-        <!-- Host PC LAN IP (direct Wi-Fi access) -->
-        <domain includeSubdomains="false">10.22.36.33</domain>
     </domain-config>
 </network-security-config>

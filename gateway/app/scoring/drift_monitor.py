@@ -1,4 +1,4 @@
-"""Feature drift monitoring (Phase F3).
+"""Feature drift monitoring.
 
 Compares recent feature distributions sampled from Redis against an S3 baseline
 snapshot using Population Stability Index (PSI) and Kolmogorov-Smirnov tests.
@@ -253,8 +253,9 @@ def _main() -> None:
     parser.add_argument("--n-recent", type=int, default=1000)
     args = parser.parse_args()
 
-    from ..s3_client import get_s3
     import datetime as dt
+
+    from ..s3_client import get_s3
 
     recent_prefix = args.recent_prefix or f"features/{dt.date.today().isoformat()}"
 

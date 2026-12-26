@@ -1,7 +1,7 @@
-"""Common calibration layer (Implementation.md Phase 13) -- maps either behavioral
+"""Common calibration layer -- maps either behavioral
 model's raw anomaly signal onto one unified Behavior_Score in [0,1], 0=normal /
 1=anomalous: the polarity `isolation_forest.behavior_score` already returns. This is
-what lets Phase 15's `stack.py` treat the LSTM Autoencoder's reconstruction error and
+what lets `stack.py` treat the LSTM Autoencoder's reconstruction error and
 Isolation Forest's `decision_function` as interchangeable inputs to the same downstream
 band/XGBoost logic. No caller wires this in yet -- it is pure, injectable math.
 """
@@ -16,14 +16,13 @@ from redis import Redis
 
 EPS = 1e-9
 
-# Seeded by Phase 16's seed_calibration.py; read-only here -- nothing writes this key
-# in Phase 13.
+# Seeded by seed_calibration.py; read-only here.
 POPULATION_CALIBRATION_KEY = "calib:ae:population"
 
 # Used before either a per-user or population calibration exists (fresh install, ahead
-# of Phase 16's seeding). Anchoring threshold=0.5 with scale=1.0 keeps a raw signal of
+# of seeding). Anchoring threshold=0.5 with scale=1.0 keeps a raw signal of
 # 0.5 calibrating to ~0.5 -- a neutral midpoint rather than an arbitrary extreme, which
-# matters because this is the same cold-start path Phase 15 must bias toward `verify`,
+# matters because this is the same cold-start path the stack must bias toward `verify`,
 # never an outright high score, never an outright "definitely safe" score either.
 _DEFAULT_PARAMS_KWARGS = {"scale": 1.0, "threshold": 0.5, "temperature": 1.0}
 
@@ -78,7 +77,7 @@ def calibrate_distance(distance: float, params: CalibrationParams) -> float:
 
 def calibrate_if(decision_function_raw: float, params: CalibrationParams) -> float:
     """Isolation Forest's raw `decision_function` output (higher == more normal) ->
-    Behavior_Score [0,1] in the *same* polarity as `calibrate_ae`, for Phase 15's
+    Behavior_Score [0,1] in the *same* polarity as `calibrate_ae`, for the
     IF-shadow comparison against the AE-primary score. Sign-flipped first since a lower
     `decision_function` means more anomalous -- the opposite of `recon_error`."""
     return _calibrate(-decision_function_raw, params)
@@ -106,7 +105,7 @@ def user_calibration_key(user_id: str) -> str:
 def load_calibration(user_id: str, *, redis: Redis) -> CalibrationParams:
     """Per-user `behavior:{user_id}:ae_calib` if present, else the population fallback
     `calib:ae:population`, else `default_calibration()`. Nothing writes either Redis key
-    in this phase (that's Phase 16's `seed_calibration.py`) -- this is a read-only lookup
+    in this phase (that's `seed_calibration.py`) -- this is a read-only lookup
     exercised here against injected fakes, not live Redis state."""
     raw = redis.get(user_calibration_key(user_id)) or redis.get(POPULATION_CALIBRATION_KEY)
     if not raw:
@@ -114,11 +113,9 @@ def load_calibration(user_id: str, *, redis: Redis) -> CalibrationParams:
     return _parse(raw)
 
 
-# Mobile AE reconstruction errors (Android TFLite) live in a completely different
-# numeric range than web ONNX errors: soft-keyboard hold_time=0 vs desktop ~100ms,
-# real swipe_velocity vs zero in CMU data, etc. push errors to 13k-20k where the
-# web-fit population calibration (threshold ~0.05) saturates to behavior_score=1.0.
-# A separate key prevents mobile from polluting the web calibration and vice versa.
+# The phone computes its error with the same model (as TFLite) in the same normalised units,
+# so both channels start from the same population calibration. They keep separate keys
+# because per-user recalibration sees different input: touch and motion instead of typing.
 MOBILE_POPULATION_KEY = "calib:ae:population:mobile"
 
 
@@ -128,8 +125,7 @@ def mobile_user_calibration_key(user_id: str) -> str:
 
 def load_mobile_calibration(user_id: str, *, redis: Redis) -> CalibrationParams:
     """Mobile-specific calibration: `behavior:{user_id}:ae_calib:mobile` →
-    `calib:ae:population:mobile` → `default_calibration()`. Never falls through to the
-    web population key -- mobile and web AE errors are not comparable."""
+    `calib:ae:population:mobile` → `default_calibration()`."""
     raw = redis.get(mobile_user_calibration_key(user_id)) or redis.get(MOBILE_POPULATION_KEY)
     if not raw:
         return default_calibration()

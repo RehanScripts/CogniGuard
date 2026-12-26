@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Profile screen (Phase 31): parity with web-app/src/pages/Profile.tsx.
+<!-- Profile screen: parity with web-app/src/pages/Profile.tsx.
      Shows avatar + name, personal info card, linked accounts card, and a
      security-settings navigation row. No raw risk scores exposed here. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -7,7 +7,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/cbi_surface">
+    android:background="@color/bank_surface">
 
     <include layout="@layout/partial_header" />
 
@@ -27,7 +27,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:text="&#8592; Back to dashboard"
-                android:textColor="@color/cbi_primary"
+                android:textColor="@color/bank_primary"
                 android:textSize="13sp"
                 android:clickable="true"
                 android:focusable="true" />
@@ -37,7 +37,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:textColor="@color/cbi_text_muted"
+                android:textColor="@color/bank_text_muted"
                 android:textSize="13sp" />
 
             <!-- Avatar + name card -->
@@ -71,7 +71,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:textColor="@color/cbi_text"
+                        android:textColor="@color/bank_text"
                         android:textSize="18sp"
                         android:textStyle="bold"
                         android:gravity="center" />
@@ -96,7 +96,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
-                        android:background="@color/cbi_neutral_light"
+                        android:background="@color/bank_neutral_light"
                         android:gravity="center"
                         android:orientation="vertical"
                         android:padding="10dp">
@@ -105,7 +105,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Account Status"
-                            android:textColor="@color/cbi_text_muted"
+                            android:textColor="@color/bank_text_muted"
                             android:textSize="11sp" />
 
                         <TextView
@@ -140,7 +140,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="Personal Information"
-                        android:textColor="@color/cbi_text"
+                        android:textColor="@color/bank_text"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -149,7 +149,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
-                        android:background="@color/cbi_neutral_light"
+                        android:background="@color/bank_neutral_light"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:padding="12dp">
@@ -175,7 +175,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="FULL NAME"
                                 android:textAllCaps="true"
-                                android:textColor="@color/cbi_text_muted"
+                                android:textColor="@color/bank_text_muted"
                                 android:textSize="10sp"
                                 android:letterSpacing="0.08" />
 
@@ -185,7 +185,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="--"
-                                android:textColor="@color/cbi_text"
+                                android:textColor="@color/bank_text"
                                 android:textSize="14sp" />
                         </LinearLayout>
                     </LinearLayout>
@@ -195,7 +195,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:background="@color/cbi_neutral_light"
+                        android:background="@color/bank_neutral_light"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:padding="12dp">
@@ -221,7 +221,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="EMAIL ADDRESS"
                                 android:textAllCaps="true"
-                                android:textColor="@color/cbi_text_muted"
+                                android:textColor="@color/bank_text_muted"
                                 android:textSize="10sp"
                                 android:letterSpacing="0.08" />
 
@@ -231,7 +231,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="--"
-                                android:textColor="@color/cbi_text"
+                                android:textColor="@color/bank_text"
                                 android:textSize="14sp" />
                         </LinearLayout>
                     </LinearLayout>
@@ -241,7 +241,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:background="@color/cbi_neutral_light"
+                        android:background="@color/bank_neutral_light"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:padding="12dp">
@@ -267,7 +267,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="USERNAME"
                                 android:textAllCaps="true"
-                                android:textColor="@color/cbi_text_muted"
+                                android:textColor="@color/bank_text_muted"
                                 android:textSize="10sp"
                                 android:letterSpacing="0.08" />
 
@@ -277,7 +277,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="--"
-                                android:textColor="@color/cbi_text"
+                                android:textColor="@color/bank_text"
                                 android:textSize="14sp" />
                         </LinearLayout>
                     </LinearLayout>
@@ -287,7 +287,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:background="@color/cbi_neutral_light"
+                        android:background="@color/bank_neutral_light"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:padding="12dp">
@@ -313,7 +313,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="CUSTOMER REFERENCE"
                                 android:textAllCaps="true"
-                                android:textColor="@color/cbi_text_muted"
+                                android:textColor="@color/bank_text_muted"
                                 android:textSize="10sp"
                                 android:letterSpacing="0.08" />
 
@@ -323,7 +323,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="--"
-                                android:textColor="@color/cbi_text"
+                                android:textColor="@color/bank_text"
                                 android:textSize="14sp" />
                         </LinearLayout>
                     </LinearLayout>
@@ -349,7 +349,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="Linked Accounts"
-                        android:textColor="@color/cbi_text"
+                        android:textColor="@color/bank_text"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -401,7 +401,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Security Settings"
-                            android:textColor="@color/cbi_text"
+                            android:textColor="@color/bank_text"
                             android:textSize="14sp"
                             android:textStyle="bold" />
 
@@ -410,7 +410,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="Manage trusted devices and active sessions"
-                            android:textColor="@color/cbi_text_muted"
+                            android:textColor="@color/bank_text_muted"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -418,7 +418,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="&#8594;"
-                        android:textColor="@color/cbi_primary"
+                        android:textColor="@color/bank_primary"
                         android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>

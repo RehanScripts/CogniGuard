@@ -1,118 +1,38 @@
-# Contributing to CogniGuard
+# Contributing
 
-Thank you for your interest in contributing. This document covers the development workflow, coding standards, and the process for submitting changes.
-
----
-
-## Development Setup
+## Set up
 
 ```bash
 git clone https://github.com/RehanScripts/CogniGuard.git
-cd Cogni_Guard
+cd CogniGuard
 cp .env.example .env
-docker compose up --build -d
-make health          # confirm the stack is healthy
+make up-lite
+make health
 ```
 
-See [README.md](README.md) for full prerequisites.
+The gateway reloads when you edit `gateway/`; so do both web apps.
 
----
-
-## Branching Strategy
-
-| Branch | Purpose |
-|--------|---------|
-| `main` | Stable, always deployable |
-| `phase-<N>-<name>` | Feature / phase branch — one PR per phase |
-| `fix/<short-name>` | Bug fixes |
-| `chore/<short-name>` | Non-functional changes (deps, tooling) |
-
-Always branch from the latest `main`:
+## Before you open a pull request
 
 ```bash
-git switch main && git pull
-git switch -c phase-<N>-<short-description>
+make test            # gateway and feature engine
+make test-frontend   # SDK, web app, dashboard
+make demo            # the promises in the README
+make lint            # needs: pip install ruff==0.17.8 black==26.12.0
 ```
 
----
+Branch from `main` as `feat/<name>` or `fix/<name>`, and write commits as
+`type(scope): summary`, for example `fix(gateway): keep idle sessions alive`.
 
-## Before Opening a PR
+## Rules of the house
 
-1. **Tests must pass**
-   ```bash
-   make test           # backend + flink
-   make test-frontend  # vitest
-   ```
+- Scoring never reads features from PostgreSQL.
+- Thresholds, weights and multipliers belong in the policy, not in code.
+- A change to what clients sign must update all three implementations and the shared golden
+  vector (`golden_canonical_mobile.json`).
+- Never commit customer data, real or real-looking. Generate it.
+- Changed a scorer? Run `python -m training.evaluate` and commit the new `docs/model-evaluation.md`.
+- Routers stay thin; logic lives in `services/` and `scoring/`. In TypeScript, all API calls go
+  through `api.ts`.
 
-2. **Linting must be clean**
-   ```bash
-   make lint
-   ```
-
-3. **The phase acceptance check must pass** (defined per phase in the implementation plan).
-
-4. **No secrets committed** — double-check `.env` is not staged.
-
----
-
-## Commit Message Format
-
-```
-<type>(<scope>): <short summary>
-
-<optional body>
-
-Co-Authored-By: <name> <email>
-```
-
-Types: `feat`, `fix`, `chore`, `docs`, `test`, `refactor`, `perf`  
-Scopes: `gateway`, `flink`, `training`, `android`, `web-app`, `bank-dashboard`, `behavior-sdk`, `docker`
-
-Example:
-```
-feat(gateway): add Trust Score to DecisionResponse
-
-Surfaces behavior_match_score and trust_score on every login and
-payment response so the frontend can render the enrollment progress
-banner without an extra API call.
-```
-
----
-
-## Code Standards
-
-### Python
-- **Type hints everywhere** — Pydantic v2 for all IO schemas
-- **Async FastAPI routes** — routers stay thin; logic lives in `services/` and `scoring/`
-- `ruff` + `black` clean (`make lint-python`)
-- No PII in structured logs; no secrets in code
-
-### TypeScript
-- `strict` mode — no `any`
-- Functional React components + hooks only
-- Tailwind for styling — no ad-hoc CSS
-- All API calls in `api.ts`; WebSocket in `ws.ts`
-
-### Architecture invariants
-Inference reads **Redis only** on the hot path. All other invariants are in the
-Architecture Guardrails section of [docs/architecture.md](docs/architecture.md).
-Violations will be caught in review.
-
----
-
-## Pull Request Process
-
-1. Open a PR against `main` with a clear title and description
-2. Fill in the [PR template](.github/PULL_REQUEST_TEMPLATE.md)
-3. Ensure all CI checks pass
-4. Request a review — PRs need at least one approval before merge
-
----
-
-## Reporting Issues
-
-Use the GitHub issue templates:
-- **Bug report** — something is broken
-- **Feature request** — something is missing
-
-For security vulnerabilities, see [SECURITY.md](SECURITY.md).
+Report security problems as described in [SECURITY.md](SECURITY.md), not in an issue.

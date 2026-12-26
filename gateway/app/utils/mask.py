@@ -1,4 +1,4 @@
-"""PII masking for customer-facing read endpoints (Phase 28) -- raw account numbers,
+"""PII masking for customer-facing read endpoints -- raw account numbers,
 emails, and phone numbers are never returned to the client; only enough is kept visible
 for a customer to recognize their own record."""
 

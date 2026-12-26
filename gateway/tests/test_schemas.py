@@ -91,7 +91,7 @@ def test_payment_response_is_decision_with_base_score():
     assert resp.entity_type == "transaction"
 
 
-# --- Phase 14: additive AE fields default to unset / don't disturb existing contracts -
+# --- additive AE fields default to unset / don't disturb existing contracts -
 
 
 def test_behavior_payload_ae_fields_default_to_none_and_round_trip():

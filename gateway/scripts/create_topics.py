@@ -1,4 +1,4 @@
-"""Idempotent Kafka topic creation (Architecture §4.2).
+"""Idempotent Kafka topic creation.
 
 Creates the 4 input + 2 output topics. Invoked on gateway startup and runnable
 standalone:  python -m scripts.create_topics
@@ -13,7 +13,7 @@ from app.schemas.topics import ALL_TOPICS
 
 logger = logging.getLogger("cogniguard.create_topics")
 
-NUM_PARTITIONS = 3  # dev; partition for throughput in prod (NFR-2)
+NUM_PARTITIONS = 3  # dev; partition for throughput in prod
 REPLICATION_FACTOR = 1  # dev single-broker
 
 
@@ -35,7 +35,7 @@ def create_topics(
     created: list[str] = []
     for topic, future in admin.create_topics(to_create).items():
         try:
-            future.result()
+            future.result(timeout=10)
             created.append(topic)
             logger.info("created topic %s", topic)
         except Exception as exc:  # already-exists or transient — idempotent

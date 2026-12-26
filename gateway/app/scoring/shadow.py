@@ -1,4 +1,4 @@
-"""Challenger / shadow scoring (Implementation.md Phase 12): when a `staging` row exists
+"""Challenger / shadow scoring: when a `staging` row exists
 for `isolation_forest` and/or `xgboost_txn`, run the champion scoring path a second time
 with the challenger substituted in, *without acting on it* -- persists one flagged
 `RiskScore` row (`is_shadow=True`) for offline champion-vs-challenger comparison

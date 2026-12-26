@@ -1,8 +1,8 @@
-"""Shared 9-dim `BehaviorFeatures` column order + zero-pad helper (Architecture §5.2).
+"""Shared 9-dim `BehaviorFeatures` column order + zero-pad helper.
 
-Extracted out of `training/train_isolation_forest.py` (Phase 5) so the same
+Extracted out of `training/train_isolation_forest.py` so the same
 load-bearing column-order constant is not duplicated across the IF and LSTM
-Autoencoder (Phase 16) training scripts and the dataset adapters that feed both —
+Autoencoder training scripts and the dataset adapters that feed both —
 `gateway/app/scoring/autoencoder.py`'s `N_FEATURES=9` comment points back at this
 exact order.
 """

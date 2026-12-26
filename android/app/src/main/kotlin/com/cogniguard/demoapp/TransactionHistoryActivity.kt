@@ -9,7 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Transaction history + beneficiaries (Phase 31, optional Dashboard sub-screen) --
+/** Transaction history + beneficiaries --
  * parity with `web-app/src/pages/Transactions.tsx`, same real `/api/v1/banking` data. */
 class TransactionHistoryActivity : MonitoredSessionActivity() {
     override val monitoredPage = "transactions"
@@ -22,7 +22,7 @@ class TransactionHistoryActivity : MonitoredSessionActivity() {
         super.onCreate(savedInstanceState)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_transaction_history)
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
 
         sessionToken = intent.getStringExtra(EXTRA_SESSION_TOKEN)
         username = intent.getStringExtra(EXTRA_USERNAME) ?: "genuine"
@@ -80,7 +80,7 @@ class TransactionHistoryActivity : MonitoredSessionActivity() {
         val tv = TextView(this)
         tv.text = message
         tv.textSize = 13f
-        tv.setTextColor(resources.getColor(R.color.cbi_text_muted, theme))
+        tv.setTextColor(resources.getColor(R.color.bank_text_muted, theme))
         container.addView(tv)
     }
 

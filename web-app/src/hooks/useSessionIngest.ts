@@ -1,28 +1,15 @@
 import { CogniGuard } from "@cogniguard/behavior-sdk";
-import { useEffect, useRef, useState } from "react";
-import { type BehaviorIngestResponse, clearSessionToken, getSessionToken, ingestBehavior } from "../api";
+import { useEffect, useState } from "react";
 
-export interface SessionIngestState {
-  /** True when the server returned action="verify" — show a step-up prompt. */
-  reauthRequired: boolean;
-  /** True when the server terminated the session (reauth=true, very_high risk). */
-  sessionTerminated: boolean;
-  /** Last ingest response for detail display (optional). */
-  lastResponse: BehaviorIngestResponse | null;
-  /** Clear the reauth flag after the user dismisses/completes the step-up. */
-  dismissReauth: () => void;
-}
+import { clearSessionToken, getSessionToken, ingestBehavior } from "../api";
 
 /**
- * Fires POST /behavior/ingest every `intervalMs` while the component is mounted.
- * On action="verify" sets reauthRequired; on reauth=true (session terminated by
- * the gateway) sets sessionTerminated so the caller can redirect to /login.
+ * Sends the behaviour captured since the last tick for re-scoring (POST /behavior/ingest).
+ * `sessionTerminated` turns true once the gateway has ended the session: either this call was
+ * answered with `reauth`, or the token was already revoked elsewhere (401).
  */
-export function useSessionIngest(intervalMs = 30_000): SessionIngestState {
-  const [reauthRequired, setReauthRequired] = useState(false);
+export function useSessionIngest(intervalMs = 10_000): { sessionTerminated: boolean } {
   const [sessionTerminated, setSessionTerminated] = useState(false);
-  const [lastResponse, setLastResponse] = useState<BehaviorIngestResponse | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     const tick = async () => {
@@ -30,28 +17,18 @@ export function useSessionIngest(intervalMs = 30_000): SessionIngestState {
       if (!token) return;
       try {
         const payload = await CogniGuard.collect("VIEW_BALANCE");
-        const res = await ingestBehavior(token, payload);
-        if (res.status === 200) {
-          setLastResponse(res.body);
-          if (res.body.reauth) {
-            clearSessionToken();
-            setSessionTerminated(true);
-          } else if (res.body.action === "verify") {
-            setReauthRequired(true);
-          }
+        const { status, body } = await ingestBehavior(token, payload);
+        if (status === 401 || (status === 200 && body.reauth)) {
+          clearSessionToken();
+          setSessionTerminated(true);
         }
       } catch {
-        // Best-effort: a failed tick doesn't kill the loop.
+        // A lost tick is fine; the next one carries on.
       }
     };
-
-    timerRef.current = setInterval(tick, intervalMs);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
+    const timer = setInterval(() => void tick(), intervalMs);
+    return () => clearInterval(timer);
   }, [intervalMs]);
 
-  const dismissReauth = () => setReauthRequired(false);
-
-  return { reauthRequired, sessionTerminated, lastResponse, dismissReauth };
+  return { sessionTerminated };
 }

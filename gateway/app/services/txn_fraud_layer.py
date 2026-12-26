@@ -1,4 +1,4 @@
-"""Transaction-fraud layer controls (Implementation.md Phase 7, PRD §10.3): Cooling
+"""Transaction-fraud layer controls: Cooling
 Period, Reconfirmation, Manual Amount Entry, Coercion Check. Fired when the
 transaction risk score exceeds the threshold (`band` is high/very_high) **or** an
 amplifier fires -- this is what catches "genuine behavior, dangerous intent" on a
@@ -17,7 +17,7 @@ from ..scoring.amplifiers import TxnContext
 
 # Which controls each amplifier forces on, independent of band.
 AMPLIFIER_CONTROLS: dict[str, dict[str, bool]] = {
-    "NEW_BENEF_HIGHVAL": {"cooling": True, "manual_amount": True},
+    "NEW_BENEF_HIGHVAL": {"cooling": True, "manual_amount": True, "coercion_check": True},
     "AMOUNT_SPIKE": {"cooling": True, "manual_amount": True},
     "RAPID_FANOUT": {"reconfirm": True, "manual_amount": True},
     "DRAIN": {"cooling": True, "reconfirm": True, "manual_amount": True},

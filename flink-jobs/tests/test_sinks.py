@@ -1,11 +1,13 @@
 import json
+import os
+import uuid
 
 import pytest
 import redis as redislib
-
 import sinks
 
-REDIS_URL = "redis://redis:6379/15"  # isolated test DB inside the compose network
+# Same server as the app, but always logical DB 15: the fixture flushes it.
+REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0").rsplit("/", 1)[0] + "/15"
 
 
 @pytest.fixture()
@@ -14,6 +16,8 @@ def r():
     try:
         client.ping()
     except Exception:
+        if os.environ.get("REQUIRE_LIVE_INFRA") == "1":
+            raise
         pytest.skip("redis not reachable")
     client.flushdb()
     yield client
@@ -63,7 +67,7 @@ def test_device_event_zero_trust_for_rooted(r):
 
 def test_behavior_event_builds_baseline(r):
     uid = "u3"
-    for ts in (4.0, 6.0):  # typing_speed mean 5
+    for ts in (4.0, 6.0, 4.0, 6.0, 5.0):  # typing_speed mean 5
         sinks.update_from_behavior_event(r, uid, {"typing_speed": ts})
     acc = json.loads(r.get(sinks.k_behavior_baseline(uid)))
     assert acc["_baseline"]["typing_speed"] == 5.0
@@ -74,3 +78,25 @@ def test_process_record_dispatch_no_s3(r):
         r, None, "cogniguard", "transaction_events", "u4", {"amount": 500.0, "ts": "t"}
     )
     assert r.get(sinks.k_velocity("u4", "1h")) == "1"
+
+
+def test_refused_login_teaches_nothing(r):
+    uid = f"flink-test-{uuid.uuid4().hex}"
+    event = {"device_id": "attacker", "geo_lat": 59.43, "geo_lon": 24.75, "ts": "t"}
+    for decision in ("verify", "block"):
+        sinks.update_from_login_event(r, uid, {**event, "decision": decision})
+    assert not r.exists(sinks.k_known_devices(uid), sinks.k_known_geos(uid), sinks.k_profile(uid))
+
+
+def test_baseline_ignores_untrusted_sessions_and_unused_channels(r):
+    uid = f"flink-test-{uuid.uuid4().hex}"
+    typing = {"typing_speed": 5.0, "key_latency_avg": 120.0, "hold_time_avg": 80.0}
+    for _ in range(sinks.MIN_BASELINE_SAMPLES):
+        sinks.update_from_behavior_event(r, uid, typing)
+        sinks.update_from_behavior_event(r, uid, {"mouse_velocity_mean": 0.8})  # no typing
+        sinks.update_from_behavior_event(r, uid, {**typing, "typing_speed": 99, "trusted": False})
+    baseline = json.loads(r.get(sinks.k_behavior_baseline(uid)))["_baseline"]
+    assert baseline["typing_speed"] == 5.0
+    assert baseline["mouse_velocity_mean"] == 0.8
+    assert "swipe_velocity_norm" not in baseline
+    r.delete(sinks.k_behavior_baseline(uid))

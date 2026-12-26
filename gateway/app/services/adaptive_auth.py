@@ -1,11 +1,10 @@
-"""Assurance-ordered step-up factor selection (Implementation.md Phase 7, PRD §10.1,
-CLAUDE.md invariant 15): pick the lightest factor that clears the measured risk;
+"""Assurance-ordered step-up factor selection: pick the lightest factor that clears the measured risk;
 degrade only to an equal-or-higher factor, never silently below the band's required
 strength.
 
 Tiers: knowledge/weak-possession (MPIN, OTP) < OOB possession (VOICE_READBACK) <
 phishing-resistant (FINGERPRINT, PASSKEY). "strong" assurance demands a strong,
-phishing-resistant factor -- not SMS-OTP alone (Implementation.md line 463) -- so its
+phishing-resistant factor -- not SMS-OTP alone -- so its
 candidate tier floor sits above plain OTP/MPIN.
 
 For adaptive re-authentication:
@@ -15,8 +14,12 @@ For adaptive re-authentication:
 
 from __future__ import annotations
 
+import base64
 import uuid
 from typing import Iterable, Mapping
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
 
 from ..schemas.decision import Assurance, ChallengeType, StepUp
 
@@ -30,10 +33,9 @@ FACTOR_TIER: dict[ChallengeType, int] = {
 
 MIN_TIER: dict[Assurance, int] = {"light": 1, "strong": 2}
 
-# Universally-available factors when the caller doesn't know device capabilities yet.
-# Mobile logins always have BiometricPrompt available, so FINGERPRINT is assumed.
-# Web logins without explicit caps get OTP/MPIN only (no biometric key enrolled).
-_UNIVERSAL_CAPS = frozenset({"OTP", "MPIN", "FINGERPRINT"})
+# Factors every customer has. A biometric is only ever offered for a device whose KeyStore
+# public key is on file, because that is the only case the server can verify.
+_UNIVERSAL_CAPS = frozenset({"OTP", "MPIN"})
 
 # Biometric factors used as second-factor in strong-assurance 2FA flows.
 _BIOMETRIC_FACTORS: tuple[ChallengeType, ...] = ("FINGERPRINT", "PASSKEY")
@@ -133,6 +135,7 @@ def accepts_assertion(
     *,
     challenge_id: str | None = None,
     redis: object | None = None,
+    public_key_pem: str | None = None,
 ) -> bool:
     """Whether a submitted step-up assertion clears the challenge (login + payment
     step-up share this exact check).
@@ -141,13 +144,10 @@ def accepts_assertion(
       • OTP/MPIN: verified against the Redis-backed code generated at challenge creation.
         Pass ``challenge_id`` and ``redis`` to enable real verification; returns False
         without them so callers can't accidentally skip Redis lookup.
-      • FINGERPRINT/PASSKEY/VOICE_READBACK: any non-empty assertion means the
-        device-local biometric already succeeded (device-attested).
+      • FINGERPRINT/PASSKEY: `keystore-sig:<base64>`, an RSA signature over the challenge
+        id made by the device's biometric-gated KeyStore key, checked against the public
+        key bound to that device. A bare "it worked" string from the client is refused.
 
-    Two-factor (strong assurance): Android client sends a combined assertion string
-    "<otp-code>:biometric-FINGERPRINT-ok" after completing both steps. The gateway
-    validates the OTP part via Redis; the colon-separated biometric token is device-
-    attested proof.
     """
     if challenge_type in _OTP_LIKE_CHALLENGE_TYPES:
         otp_part = otp_or_assertion.split(":", 1)[0]
@@ -156,4 +156,21 @@ def accepts_assertion(
 
             return verify_otp(challenge_id, otp_part, redis)
         return False
-    return bool(otp_or_assertion)
+    if challenge_id is None or not public_key_pem:
+        return False
+    return verify_device_signature(otp_or_assertion, challenge_id, public_key_pem)
+
+
+_KEYSTORE_PREFIX = "keystore-sig:"
+
+
+def verify_device_signature(assertion: str, challenge_id: str, public_key_pem: str) -> bool:
+    if not assertion.startswith(_KEYSTORE_PREFIX):
+        return False
+    try:
+        key = serialization.load_pem_public_key(public_key_pem.encode())
+        signature = base64.b64decode(assertion[len(_KEYSTORE_PREFIX) :], validate=True)
+        key.verify(signature, challenge_id.encode(), padding.PKCS1v15(), hashes.SHA256())
+        return True
+    except Exception:  # malformed key/signature is simply "not verified"
+        return False

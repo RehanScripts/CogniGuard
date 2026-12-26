@@ -5,7 +5,7 @@ import android.view.View
 import com.cogniguard.capturesdk.model.TouchSwipe
 import kotlin.math.hypot
 
-/** Swipe capture via `View.OnTouchListener` (Implementation.md Phase 18) -- mirrors
+/** Swipe capture via `View.OnTouchListener` -- mirrors
  * the web SDK's pointer-drag swipe summary (`len`,`dur`,`vx`,`vy`) field-for-field,
  * feeding `edge.MobileFeatures.extract`'s `swipe_velocity_norm`/`swipe_angle_dev`. */
 class TouchCapture : View.OnTouchListener {

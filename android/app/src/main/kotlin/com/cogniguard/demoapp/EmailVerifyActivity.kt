@@ -41,7 +41,7 @@ class EmailVerifyActivity : AppCompatActivity() {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_email_verify)
 
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
 
         challengeId = intent.getStringExtra("challenge_id") ?: ""
         username = intent.getStringExtra("username") ?: ""
@@ -85,7 +85,7 @@ class EmailVerifyActivity : AppCompatActivity() {
                 when (result.status) {
                     200 -> {
                         // Account activated — grant consent then navigate to login
-                        withContext(Dispatchers.IO) { client.setConsent(username) }
+                        withContext(Dispatchers.IO) { client.setConsent(username, password) }
                         val intent = Intent(this@EmailVerifyActivity, LoginActivity::class.java).apply {
                             putExtra("registered", true)
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK

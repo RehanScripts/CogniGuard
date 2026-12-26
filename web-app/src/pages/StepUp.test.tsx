@@ -1,44 +1,82 @@
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import StepUp from "./StepUp";
 
-function renderWithChallenge(challengeType: string) {
-  return render(
+const api = vi.hoisted(() => ({
+  verifyStepUp: vi.fn(),
+  verifyPaymentStepUp: vi.fn(),
+  resendCode: vi.fn(),
+}));
+vi.mock("../api", async () => ({
+  ...(await vi.importActual<typeof import("../api")>("../api")),
+  getSessionToken: () => "tok",
+  ...api,
+}));
+
+function Landed() {
+  return <pre data-testid="landed">{JSON.stringify(useLocation().state)}</pre>;
+}
+
+function show(state: Record<string, unknown> = {}) {
+  render(
     <MemoryRouter
       initialEntries={[
         {
           pathname: "/step-up",
           state: {
-            challenge: { challenge_type: challengeType, assurance: "light", challenge_id: "c1" },
-            requiredFactors: [challengeType],
+            challenge: { challenge_type: "OTP", assurance: "light", challenge_id: "c1" },
             username: "genuine",
+            ...state,
           },
         },
       ]}
     >
-      <StepUp />
+      <Routes>
+        <Route path="/step-up" element={<StepUp />} />
+        <Route path="/dashboard" element={<Landed />} />
+        <Route path="/transfer" element={<Landed />} />
+      </Routes>
     </MemoryRouter>,
   );
 }
 
+function enterCode() {
+  const first = screen.getByLabelText("Digit 1");
+  fireEvent.paste(first, { clipboardData: { getData: () => "123 456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+}
+
 describe("StepUp", () => {
-  it("renders a 6-box OTP grid for OTP", () => {
-    renderWithChallenge("OTP");
-    expect(screen.getByText(/demo otp code is/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^verify$/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /simulate/i })).not.toBeInTheDocument();
+  beforeEach(() => Object.values(api).forEach((fn) => fn.mockReset()));
+
+  it("accepts a pasted code and opens the session", async () => {
+    api.verifyStepUp.mockResolvedValue({ status: 200, body: { action: "allow", session_token: "t" } });
+    show();
+    enterCode();
+    await screen.findByTestId("landed");
+    expect(api.verifyStepUp).toHaveBeenCalledWith("c1", "123456");
   });
 
-  it("renders a 6-box OTP grid for MPIN", () => {
-    renderWithChallenge("MPIN");
-    expect(screen.getByText(/demo otp code is/i)).toBeInTheDocument();
+  it("tells a wrong code from a blocked sign-in", async () => {
+    api.verifyStepUp.mockResolvedValueOnce({ status: 401, body: { action: "verify" } });
+    show();
+    enterCode();
+    expect(await screen.findByText(/incorrect code/i)).toBeInTheDocument();
+    api.verifyStepUp.mockResolvedValueOnce({ status: 401, body: { action: "block" } });
+    enterCode();
+    expect(await screen.findByText(/sign-in was blocked/i)).toBeInTheDocument();
   });
 
-  it("renders a simulate button for FINGERPRINT, not an OTP grid", () => {
-    renderWithChallenge("FINGERPRINT");
-    expect(screen.queryByText(/demo otp code is/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /simulate fingerprint/i })).toBeInTheDocument();
+  it("takes the transfer details back to the transfer page", async () => {
+    api.verifyPaymentStepUp.mockResolvedValue({ status: 200, body: { action: "allow", status: "cooling" } });
+    show({ entityType: "transaction", transfer: { amount: 50000, payee: "a@upi" } });
+    enterCode();
+    await waitFor(() => expect(api.verifyPaymentStepUp).toHaveBeenCalledWith("tok", "c1", "123456"));
+    expect(JSON.parse((await screen.findByTestId("landed")).textContent!)).toMatchObject({
+      transfer: { amount: 50000, payee: "a@upi" },
+      resolved: { status: "cooling" },
+    });
   });
 });

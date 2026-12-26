@@ -27,7 +27,7 @@ describe("CogniGuard.collect", () => {
       "fetch",
       vi.fn(async (url: string) => {
         if (url.toString().endsWith("/auth/nonce")) {
-          return new Response(JSON.stringify({ nonce: "nonce-1", expires_at: "2026-06-17T12:02:00Z" }), {
+          return new Response(JSON.stringify({ nonce: "nonce-1", signing_key: "ab".repeat(32), expires_at: "2026-06-17T12:02:00Z" }), {
             status: 200,
           });
         }
@@ -36,7 +36,7 @@ describe("CogniGuard.collect", () => {
     );
 
     CogniGuard.resetSequence();
-    CogniGuard.init({ apiBase: "http://localhost:8000", signingSecret: "change_me_dev_only_super_secret" });
+    CogniGuard.init({ apiBase: "http://localhost:8000" });
     CogniGuard.attach(form, { page: "login" });
   });
 

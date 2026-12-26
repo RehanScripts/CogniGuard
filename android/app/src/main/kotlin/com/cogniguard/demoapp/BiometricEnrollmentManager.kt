@@ -12,7 +12,7 @@ import java.security.Signature
 import java.security.spec.RSAKeyGenParameterSpec
 
 /**
- * KeyStore-backed RSA-2048 keypair with setUserAuthenticationRequired(true) (Phase C3).
+ * KeyStore-backed RSA-2048 keypair with setUserAuthenticationRequired(true).
  *
  * Every private-key use MUST go through a fresh BiometricPrompt.CryptoObject — calling
  * Signature.sign() outside a CryptoObject auth throws UserNotAuthenticatedException.

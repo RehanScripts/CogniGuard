@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { type AccountOut, type ProfileOut, getProfile, getSessionToken, listAccounts } from "../api";
 import AppHeader from "../components/AppHeader";
+import ConsentToggle from "../components/ConsentToggle";
 import Footer from "../components/Footer";
 
 function formatCurrency(amount: number | null, currency: string | null): string {
@@ -131,6 +132,13 @@ export default function Profile() {
                   ))}
                 </div>
               </div>
+
+              {profile?.customer_ref && (
+                <div className="rounded-2xl border border-outline-variant bg-white p-6 shadow-sm">
+                  <h2 className="font-headline mb-3 text-base font-bold text-on-surface">Behavioural protection</h2>
+                  <ConsentToggle username={profile.customer_ref} />
+                </div>
+              )}
 
               {/* Security link */}
               <button

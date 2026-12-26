@@ -1,4 +1,4 @@
-"""Deterministic top-deviation reason-code explainer (NFR-7) -- NOT SHAP/LIME.
+"""Deterministic top-deviation reason-code explainer -- NOT SHAP/LIME.
 
 z = (x-mean)/max(std,EPS) per BehaviorFeatures dim vs. a fixed global reference, top-2
 |z| drivers mapped to plain English via a phrase dict, plus device/geo/txn pseudo-feature
@@ -18,8 +18,10 @@ from typing import Mapping
 
 from ..schemas.features import FeatureBundle
 from ..schemas.scoring import ReasonCode
+from .identity import observed_dims
 
 EPS = 1e-9
+MIN_REPORTED_SIGMA = 1.5  # an ordinary value is not a reason
 
 _BEHAVIOR_REFERENCE: dict[str, tuple[float, float]] = {
     "typing_speed": (4.5, 1.5),
@@ -47,15 +49,19 @@ _PHRASES: dict[str, str] = {
 
 
 def _top_drivers(bundle: FeatureBundle, top_n: int = 2) -> list[ReasonCode]:
+    observed = observed_dims(bundle.behavior_vector())
     scored = []
     for name, (mean, std) in _BEHAVIOR_REFERENCE.items():
+        if name not in observed:
+            continue  # no swipes on a desktop is not a deviation
         x = getattr(bundle.behavior, name)
         z = (x - mean) / max(std, EPS)
         scored.append((abs(z), name, z))
     scored.sort(key=lambda t: t[0], reverse=True)
     return [
         ReasonCode(code=f"DEVIATION_{name.upper()}", detail=_PHRASES[name], sigma=round(z, 2))
-        for _, name, z in scored[:top_n]
+        for magnitude, name, z in scored[:top_n]
+        if magnitude >= MIN_REPORTED_SIGMA
     ]
 
 
@@ -64,6 +70,12 @@ def _pseudo_features(bundle: FeatureBundle) -> list[ReasonCode]:
     if bundle.device.is_new_device:
         out.append(
             ReasonCode(code="NEW_DEVICE", detail="Login/transaction from a device not seen before")
+        )
+    if bundle.device.is_rooted:
+        out.append(
+            ReasonCode(
+                code="UNSAFE_DEVICE", detail="Rooted, emulated or automation-controlled device"
+            )
         )
     if bundle.network.geo_change:
         out.append(
@@ -89,27 +101,27 @@ def reason_codes(bundle: FeatureBundle, *, base_drivers: bool = True) -> list[Re
 
 
 def ae_anomaly_reason(ae_recon_error: float | None, bscore: float) -> ReasonCode | None:
-    """Fires only when the LSTM Autoencoder actually drove `bscore` (Implementation.md
-    Phase 15 -- `ae_recon_error` is only set on that path, never on the IF/fallback
-    paths) and the calibrated score is above the neutral midpoint `calibration.py`
+    """Fires only when the LSTM Autoencoder actually drove `bscore` and the calibrated score is
+    above the neutral midpoint `calibration.py`
     anchors `threshold` to (`> 0.5`, the same anchor used everywhere else)."""
     if ae_recon_error is None or bscore <= 0.5:
         return None
     return ReasonCode(
         code="BEHAVIOR_AE_ANOMALY",
-        detail="Behavioral sequence reconstruction error exceeds the calibrated threshold",
-        sigma=round(bscore, 2),
+        detail="Input does not look like ordinary human typing (anomaly {:.0f}/100)".format(
+            100 * bscore
+        ),
     )
 
 
 def identity_reason(
     behavior_match: float | None, thresholds: Mapping[str, float]
 ) -> ReasonCode | None:
-    """Per-user identity verification (Implementation.md Phase 20-23). Fires only for an
+    """Per-user identity verification. Fires only for an
     *enrolled* user (`behavior_match is not None`) whose live behavior is a weak match to
     their OWN enrolled baseline -- i.e. the match falls below the band-equivalent of the
-    medium risk boundary (`100 - medium_max`). This is the signal that catches Ojas using
-    Rehan's credentials: compared to *Rehan's* baseline, the match is low. It never tries
+    medium risk boundary (`100 - medium_max`). This is the signal that catches someone
+    using stolen credentials: compared to the *owner's* baseline, the match is low. It never tries
     to identify who the user actually is (verification, not identification)."""
     if behavior_match is None:
         return None
@@ -118,6 +130,5 @@ def identity_reason(
         return None
     return ReasonCode(
         code="BEHAVIOR_IDENTITY_MISMATCH",
-        detail="Behavior does not match the enrolled profile",
-        sigma=round(behavior_match, 1),
+        detail=f"Typing matches the enrolled profile only {behavior_match:.0f}%",
     )

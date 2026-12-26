@@ -1,4 +1,4 @@
-"""Event → Redis online-feature updates + S3 raw mirror (Architecture §4.1).
+"""Event → Redis online-feature updates + S3 raw mirror.
 
 This module is the transformation core of the feature engine. It is plain Python (no
 Flink) so it can be unit-tested against a real Redis, and so the PyFlink job
@@ -69,9 +69,21 @@ BEHAVIOR_FEATURES = (
     "mouse_velocity_mean",
 )
 
+BEHAVIOR_CHANNELS = (
+    ("typing_speed", "key_latency_avg", "typing_rhythm_std", "hold_time_avg"),
+    ("swipe_velocity_norm", "swipe_angle_dev", "touch_pressure_avg"),
+    ("acceleration_variance",),
+    ("mouse_velocity_mean",),
+)
+MIN_BASELINE_SAMPLES = 5
+
 
 # --- per-topic feature updates --------------------------------------------------
 def update_from_login_event(redis, user_id: str, p: dict) -> None:
+    # Anti-poisoning: a blocked or still-unverified attempt must not make its own device
+    # or location "known", or a second try from the same place would look legitimate.
+    if p.get("decision", "allow") != "allow":
+        return
     profile: dict[str, str] = {"last_login_ts": str(p.get("ts", ""))}
     if p.get("device_id"):
         redis.sadd(k_known_devices(user_id), p["device_id"])
@@ -127,16 +139,26 @@ def update_from_transaction_event(redis, user_id: str, p: dict) -> None:
 
 
 def update_from_behavior_event(redis, user_id: str, p: dict) -> None:
+    if not p.get("trusted", True) or not any(p.get(f) for f in BEHAVIOR_FEATURES):
+        return  # risky session, or nothing was captured: archive only, never learn
     key = k_behavior_baseline(user_id)
     raw = redis.get(key)
     acc = json.loads(raw) if raw else {}
     baseline: dict[str, float] = {}
-    for feat in BEHAVIOR_FEATURES:
-        c, m, m2 = acc.get(feat, [0, 0.0, 0.0])
-        c, m, m2 = welford_update(int(c), float(m), float(m2), float(p.get(feat, 0.0) or 0.0))
-        acc[feat] = [c, m, m2]
-        baseline[feat] = round(m, 6)
-        baseline[f"{feat}_std"] = round(welford_std(c, m2), 6)
+    for channel in BEHAVIOR_CHANNELS:
+        # Only learn from channels this event used: a page view without typing must not
+        # drag the customer's average typing speed towards zero.
+        observed = any(p.get(feat) for feat in channel)
+        for feat in channel:
+            c, m, m2 = acc.get(feat, [0, 0.0, 0.0])
+            if observed:
+                c, m, m2 = welford_update(
+                    int(c), float(m), float(m2), float(p.get(feat, 0.0) or 0.0)
+                )
+                acc[feat] = [c, m, m2]
+            if c >= MIN_BASELINE_SAMPLES:  # a spread from fewer samples is meaningless
+                baseline[feat] = round(m, 6)
+                baseline[f"{feat}_std"] = round(welford_std(c, m2), 6)
     acc["_baseline"] = baseline
     redis.set(key, json.dumps(acc))
 

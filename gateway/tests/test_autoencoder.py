@@ -1,4 +1,4 @@
-"""Phase 13 acceptance check (Implementation.md lines 689-695): the LSTM Autoencoder
+"""the LSTM Autoencoder
 scoring module (pure, injected-model, mirrors `isolation_forest.py`'s shape) plus the
 registry's new per-model_name artifact loader (joblib vs. onnx). No live infra: the
 ONNX session and the Postgres `model_registry` row are both stubs.
@@ -82,7 +82,7 @@ def test_behavior_score_runs_reconstruction_error_through_calibration():
 
 
 # --- registry: lstm_autoencoder resolves via onnxruntime; isolation_forest/xgboost_txn
-# still resolve via joblib (Implementation.md Phase 13's registry.py edit) ---------------
+# still resolve via joblib ---------------
 
 
 class _FakeRow:

@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Customer-facing Security Center (Phase 31) -- showcases CogniGuard's value
+/** Customer-facing Security Center -- showcases CogniGuard's value
  * proposition with qualitative protection status only. Deliberately never renders a
  * model name, raw score, or AE/IF metric: [trustScore]/[behaviorMatch]/[deviceTrust]
  * (passed in from the login decision) are only ever mapped to a coarse good/neutral
@@ -29,7 +29,7 @@ class SecurityCenterActivity : MonitoredSessionActivity() {
         super.onCreate(savedInstanceState)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_security_center)
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
 
         sessionToken = intent.getStringExtra(EXTRA_SESSION_TOKEN)
         username = intent.getStringExtra(EXTRA_USERNAME) ?: "genuine"
@@ -137,7 +137,7 @@ class SecurityCenterActivity : MonitoredSessionActivity() {
         val tv = TextView(this)
         tv.text = message
         tv.textSize = 13f
-        tv.setTextColor(resources.getColor(R.color.cbi_text_muted, theme))
+        tv.setTextColor(resources.getColor(R.color.bank_text_muted, theme))
         container.addView(tv)
     }
 

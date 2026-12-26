@@ -1,4 +1,4 @@
-"""Phase 28 acceptance check, against the real running app -- thin read-only banking
+"""Against the real running app -- thin read-only banking
 endpoints over existing Account/Transaction/Beneficiary/User models. Mirrors
 test_payment_flow.py's structural-correctness approach against live infra."""
 
@@ -16,6 +16,7 @@ from app.redis_client import ping as redis_ping
 from app.s3_client import ping as s3_ping
 from app.schemas.behavior import ActionBlock, BehaviorPayload, DeviceInfo, KeyEvent, KeystrokeBlock
 from app.services import integrity
+from tests.helpers import create_customer, open_session
 
 pytestmark = pytest.mark.skipif(
     not (redis_ping() and kafka_ping() and s3_ping()), reason="live infra not reachable"
@@ -59,23 +60,9 @@ def _signed_behavior(client: TestClient, *, seq: int, device_fp: str) -> dict:
     return payload.model_dump()
 
 
-def _logged_in_token(client: TestClient, username: str, device_fp: str) -> str | None:
-    r = client.post("/api/v1/auth/register", json={"username": username, "password": PASSWORD})
-    assert r.status_code == 201, r.text
-    r2 = client.post(
-        "/api/v1/auth/consent",
-        json={"username": username, "action": "GRANT", "consent_version": "v1"},
-    )
-    assert r2.status_code == 200, r2.text
-
-    behavior = _signed_behavior(client, seq=1, device_fp=device_fp)
-    r3 = client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": PASSWORD, "behavior": behavior},
-    )
-    assert r3.status_code == 200, r3.text
-    body = r3.json()
-    return body["session_token"] if body["action"] == "allow" else None
+def _logged_in_token(client: TestClient, username: str, device_fp: str) -> str:
+    create_customer(client, username, PASSWORD)
+    return open_session(client, username, _signed_behavior(client, seq=1, device_fp=device_fp))[0]
 
 
 @pytest.fixture
@@ -93,10 +80,6 @@ def username():
 def auth_header(client, username):
     device_fp = f"device-{username}"
     token = _logged_in_token(client, username, device_fp)
-    if token is None:
-        pytest.skip(
-            "login did not return allow with the current model state -- can't get a session"
-        )
     return {"Authorization": f"Bearer {token}"}
 
 

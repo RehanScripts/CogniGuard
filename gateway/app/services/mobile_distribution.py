@@ -1,7 +1,7 @@
 """Resolves the current production `lstm_autoencoder_tflite` distribution + per-user
-AE calibration for the native Android app (Implementation.md Phase 18). The on-device
+AE calibration for the native Android app. The on-device
 AE itself only needs the raw reconstruction error path -- calibration always happens
-server-side, same as web (CLAUDE.md: inference reads Redis only) -- but the app
+server-side, same as web -- but the app
 bootstraps both at startup/login so it can pin `ae_model_version` to a real registered
 version and render a local risk-preview before the authoritative server round-trip.
 """
@@ -57,7 +57,7 @@ def resolve_model(db: DbSession) -> ModelDistribution:
 
 
 def resolve_calibration(user_id: str, *, redis: Redis) -> CalibrationParams:
-    """Per-user else population else default -- delegates entirely to Phase 13's
+    """Per-user else population else default -- delegates entirely to
     `calibration.load_calibration`, the same lookup the gateway's own scoring path
     uses, so the app's local preview and the server's authoritative score are
     calibrated identically."""

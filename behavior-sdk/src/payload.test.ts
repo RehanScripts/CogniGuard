@@ -3,12 +3,16 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { canonical, fetchNonce, pyFloat, resetSequence, signPayload, type UnsignedPayload } from "./payload.js";
+import { canonical, fetchNonce, formatPyFloat, pyFloat, resetSequence, signPayload, type UnsignedPayload } from "./payload.js";
 
 beforeEach(() => resetSequence());
 
-// Implementation.md Phase 17's shared golden vector -- the same fixture
-// gateway/tests/test_integrity_mobile.py (Python) and Phase 18's Android
+/** What `GET /auth/nonce` returns as `signing_key` (gateway/app/services/integrity.py). */
+const keyFor = (secret: string, nonce: string): string =>
+  createHash("sha256").update(secret + nonce).digest("hex");
+
+// The shared golden vector -- the same fixture
+// gateway/tests/test_integrity_mobile.py (Python) and Android
 // CanonicalTest/SignerTest (Kotlin) assert against, byte-for-byte.
 const GOLDEN_FIXTURE_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -21,7 +25,7 @@ const golden = JSON.parse(readFileSync(GOLDEN_FIXTURE_PATH, "utf-8")) as {
   integrity_sig: string;
 };
 
-describe("golden canonical vector (Phase 17, shared with Python + Kotlin)", () => {
+describe("golden canonical vector", () => {
   it("canonical() over the golden mobile payload matches the fixture string exactly", () => {
     const { nonce: _nonce, seq: _seq, ts: _ts, ...partial } = golden.payload;
     const canonicalStr = canonical({
@@ -70,6 +74,24 @@ describe("canonical", () => {
     expect(canonical(pyFloat(12))).toBe("12.0");
     expect(canonical(pyFloat(0))).toBe("0.0");
     expect(canonical(pyFloat(12.5))).toBe("12.5");
+  });
+
+  it("matches Python's repr() where the two languages switch notation differently", () => {
+    // Expected values produced by CPython: [repr(x) for x in ...]
+    const cases: [number, string][] = [
+      [0.0001, "0.0001"],
+      [0.00005, "5e-05"],
+      [0.000012345, "1.2345e-05"],
+      [-0.00005, "-5e-05"],
+      [1.5e-10, "1.5e-10"],
+      [1e16, "1e+16"],
+      [1234567.891, "1234567.891"],
+      [0.1 + 0.2, "0.30000000000000004"],
+    ];
+    for (const [value, expected] of cases) {
+      expect(formatPyFloat(value)).toBe(expected);
+      expect(canonical({ v: pyFloat(value) })).toBe(`{"v":${expected}}`);
+    }
   });
 
   it("leaves plain (non-pyFloat) numbers as JS would render them", () => {
@@ -147,7 +169,7 @@ describe("signPayload", () => {
   it("produces an integrity_sig matching an independently computed HMAC (node:crypto)", async () => {
     const nonce = "test-nonce-001";
     const secret = "change_me_dev_only_super_secret";
-    const signed = await signPayload(basePartial, nonce, secret);
+    const signed = await signPayload(basePartial, nonce, keyFor(secret, nonce));
 
     // Independently recompute the expected signature via node:crypto (a different
     // crypto API than the implementation's Web Crypto path) using the same
@@ -197,7 +219,7 @@ describe("signPayload", () => {
       ae_recon_error: 0.0731,
       ae_model_version: "lstm_autoencoder@2026-06-20",
     };
-    const signed = await signPayload(mobilePartial, nonce, secret);
+    const signed = await signPayload(mobilePartial, nonce, keyFor(secret, nonce));
 
     const canonicalStr = canonical({
       channel: mobilePartial.channel,
@@ -224,24 +246,24 @@ describe("signPayload", () => {
     expect(signed.integrity_sig).toBe(expectedSig);
     // A different ae_recon_error must change the signature -- proves the field is
     // actually bound into the HMAC, not silently dropped from the canonical tree.
-    const tamperedSig = await signPayload({ ...mobilePartial, ae_recon_error: 0.9 }, nonce, secret);
+    const tamperedSig = await signPayload({ ...mobilePartial, ae_recon_error: 0.9 }, nonce, keyFor(secret, nonce));
     expect(tamperedSig.integrity_sig).not.toBe(signed.integrity_sig);
   });
 
   it("advances seq monotonically and stays monotonic across resetSequence()", async () => {
-    const a = await signPayload(basePartial, "n1", "secret");
-    const b = await signPayload(basePartial, "n2", "secret");
+    const a = await signPayload(basePartial, "n1", keyFor("secret", "n1"));
+    const b = await signPayload(basePartial, "n2", keyFor("secret", "n2"));
     expect(b.seq).toBeGreaterThan(a.seq);
     // resetSequence() must NOT move seq backward (the gateway's per-binding floor never
     // resets) -- a fresh nonce cycle still yields a strictly-increasing seq, defeating
     // cross-cycle replay rather than colliding with the stored floor.
     resetSequence();
-    const c = await signPayload(basePartial, "n3", "secret");
+    const c = await signPayload(basePartial, "n3", keyFor("secret", "n3"));
     expect(c.seq).toBeGreaterThan(b.seq);
   });
 
   it("sets ts as a valid ISO8601 timestamp", async () => {
-    const signed = await signPayload(basePartial, "n", "secret");
+    const signed = await signPayload(basePartial, "n", keyFor("secret", "n"));
     expect(() => new Date(signed.ts).toISOString()).not.toThrow();
   });
 
@@ -292,8 +314,8 @@ describe("signPayload", () => {
     try {
       const nonce = "test-nonce-order";
       const secret = "change_me_dev_only_super_secret";
-      const a = await signPayload(basePartial, nonce, secret);
-      const b = await signPayload(reorderedPartial, nonce, secret);
+      const a = await signPayload(basePartial, nonce, keyFor(secret, nonce));
+      const b = await signPayload(reorderedPartial, nonce, keyFor(secret, nonce));
       expect(a.ts).toBe(b.ts); // frozen clock — isolates key order as the only variable
       expect(a.integrity_sig).toBe(b.integrity_sig);
     } finally {
@@ -303,16 +325,16 @@ describe("signPayload", () => {
 });
 
 describe("fetchNonce", () => {
-  it("GETs {apiBase}/api/v1/auth/nonce and maps expires_at -> expiresAt", async () => {
+  it("GETs {apiBase}/api/v1/auth/nonce and maps the snake_case fields", async () => {
     const fetchMock = vi.fn(
       async () =>
-        new Response(JSON.stringify({ nonce: "n1", expires_at: "2026-06-17T12:02:00Z" }), { status: 200 }),
+        new Response(JSON.stringify({ nonce: "n1", signing_key: "ab", expires_at: "2026-06-17T12:02:00Z" }), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await fetchNonce("http://localhost:8000");
     expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/api/v1/auth/nonce");
-    expect(result).toEqual({ nonce: "n1", expiresAt: "2026-06-17T12:02:00Z" });
+    expect(result).toEqual({ nonce: "n1", signingKey: "ab", expiresAt: "2026-06-17T12:02:00Z" });
   });
 
   it("throws on a non-OK response", async () => {

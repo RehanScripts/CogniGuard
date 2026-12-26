@@ -1,6 +1,6 @@
 """Parquet/joblib <-> S3 (MinIO) helpers shared by load_datasets.py and the training
 scripts. Offline training is not on the inference hot path, so reusing the gateway's
-`app.s3_client`/`app.db` here is fine — CLAUDE.md's "Redis only" rule is about scoring.
+`app.s3_client`/`app.db` here is fine — the "Redis only" rule is about scoring.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def write_joblib(obj, key: str, *, local_path: str | None = None) -> str:
 
 
 def write_bytes(data: bytes, key: str, *, local_path: str | None = None) -> str:
-    """Generic byte-blob writer (Implementation.md Phase 16) -- ONNX/TFLite model
+    """Generic byte-blob writer -- ONNX/TFLite model
     artifacts and the calibration JSON sidecar don't go through joblib, but otherwise
     need the exact same S3-plus-local-mirror behavior `write_joblib` already has."""
     get_s3().put_object(Bucket=settings.s3_bucket, Key=key, Body=data)

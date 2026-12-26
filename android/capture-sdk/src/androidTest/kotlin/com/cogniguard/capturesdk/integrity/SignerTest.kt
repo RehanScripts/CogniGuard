@@ -6,11 +6,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.security.MessageDigest
 
-/** Implementation.md Phase 18 acceptance check: the HMAC over the golden mobile
+/** the HMAC over the golden mobile
  * payload's canonical string matches the shared fixture signature exactly. */
 @RunWith(AndroidJUnit4::class)
 class SignerTest {
+    /** What the gateway computes for `signing_key` when it issues the nonce. */
+    private fun keyFor(secret: String, nonce: String): ByteArray =
+        MessageDigest.getInstance("SHA-256").digest((secret + nonce).toByteArray(Charsets.UTF_8))
+
     @Test
     fun signedIntegritySig_matchesTheGoldenVectorExactly() {
         val golden = loadGoldenVector(InstrumentationRegistry.getInstrumentation().context)
@@ -21,7 +26,7 @@ class SignerTest {
             Signer.sign(
                 unsigned,
                 nonce = payload.getString("nonce"),
-                signingSecret = golden.getString("secret"),
+                signingKey = keyFor(golden.getString("secret"), payload.getString("nonce")),
                 ts = payload.getString("ts"),
             )
 
@@ -36,10 +41,10 @@ class SignerTest {
         val tampered = unsigned.copy(aeReconError = 0.9)
 
         val nonce = payload.getString("nonce")
-        val secret = golden.getString("secret")
+        val key = keyFor(golden.getString("secret"), nonce)
         val ts = payload.getString("ts")
-        val baseline = Signer.sign(unsigned, nonce, secret, ts)
-        val tamperedSigned = Signer.sign(tampered, nonce, secret, ts)
+        val baseline = Signer.sign(unsigned, nonce, key, ts)
+        val tamperedSigned = Signer.sign(tampered, nonce, key, ts)
 
         assertNotEquals(baseline.integritySig, tamperedSigned.integritySig)
     }
@@ -52,10 +57,10 @@ class SignerTest {
         val tampered = unsigned.copy(aeModelVersion = "lstm_autoencoder@2099-01-01")
 
         val nonce = payload.getString("nonce")
-        val secret = golden.getString("secret")
+        val key = keyFor(golden.getString("secret"), nonce)
         val ts = payload.getString("ts")
-        val baseline = Signer.sign(unsigned, nonce, secret, ts)
-        val tamperedSigned = Signer.sign(tampered, nonce, secret, ts)
+        val baseline = Signer.sign(unsigned, nonce, key, ts)
+        val tamperedSigned = Signer.sign(tampered, nonce, key, ts)
 
         assertNotEquals(baseline.integritySig, tamperedSigned.integritySig)
     }

@@ -1,5 +1,5 @@
-"""Anti-poisoning quarantine promotion (CLAUDE.md invariant 17, Implementation.md
-Phase 9): step-up-passed `BehaviorSample` rows are written `accepted=False,
+"""Anti-poisoning quarantine promotion: step-up-passed `BehaviorSample` rows are written
+`accepted=False,
 quarantine_until=captured_at+7d` (`auth_flow.login`). Once that window has elapsed,
 promote to `accepted=True` only if nothing in the window indicates the session was
 actually fraudulent/anomalous; otherwise discard the sample so it can never reach the

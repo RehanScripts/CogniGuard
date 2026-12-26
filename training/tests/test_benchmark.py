@@ -1,4 +1,4 @@
-"""pytest coverage for benchmark metric helpers (UPGRADE_PLAN Phase A3).
+"""pytest coverage for benchmark metric helpers.
 
 Tests metric correctness on tiny synthetic datasets — no S3, Redis, Postgres, or
 TensorFlow required. The functions under test are pure numpy/sklearn utilities
@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from training.benchmark import (
@@ -19,10 +20,10 @@ from training.benchmark import (
     run_track2,
 )
 
-
 # ---------------------------------------------------------------------------
 # eer_from_scores
 # ---------------------------------------------------------------------------
+
 
 def test_eer_perfect_separation():
     """When genuine and impostor are perfectly separated the EER should be 0.
@@ -30,7 +31,7 @@ def test_eer_perfect_separation():
     Convention: higher score = more anomalous = impostor.
     Genuine users should have LOW anomaly scores; impostors should have HIGH.
     """
-    genuine = np.array([0.1, 0.2, 0.15, 0.05])   # low anomaly = genuine
+    genuine = np.array([0.1, 0.2, 0.15, 0.05])  # low anomaly = genuine
     impostor = np.array([0.9, 0.85, 0.95, 1.0])  # high anomaly = impostor
     assert eer_from_scores(genuine, impostor) == pytest.approx(0.0, abs=1e-6)
 
@@ -44,7 +45,7 @@ def test_eer_complete_overlap():
 
 def test_eer_in_unit_interval():
     rng = np.random.default_rng(0)
-    genuine = rng.normal(0.3, 0.1, 200)   # lower anomaly scores
+    genuine = rng.normal(0.3, 0.1, 200)  # lower anomaly scores
     impostor = rng.normal(0.7, 0.1, 200)  # higher anomaly scores
     eer = eer_from_scores(genuine, impostor)
     assert 0.0 <= eer <= 1.0
@@ -69,12 +70,24 @@ def test_eer_symmetry():
 # binary_metrics_at_eer
 # ---------------------------------------------------------------------------
 
+
 def test_binary_metrics_keys():
     rng = np.random.default_rng(2)
     genuine = rng.normal(0.3, 0.1, 50)
     impostor = rng.normal(0.7, 0.1, 50)
     result = binary_metrics_at_eer(genuine, impostor)
-    for key in ("eer", "far", "frr", "roc_auc", "pr_auc", "accuracy", "precision", "recall", "f1", "threshold"):
+    for key in (
+        "eer",
+        "far",
+        "frr",
+        "roc_auc",
+        "pr_auc",
+        "accuracy",
+        "precision",
+        "recall",
+        "f1",
+        "threshold",
+    ):
         assert key in result, f"missing key: {key}"
 
 
@@ -111,6 +124,7 @@ def test_binary_metrics_eer_consistent():
 # latency_stats
 # ---------------------------------------------------------------------------
 
+
 def test_latency_stats_keys():
     def identity(x):
         return x
@@ -138,25 +152,28 @@ def test_latency_p95_ge_p50():
 # run_track2 — synthetic data
 # ---------------------------------------------------------------------------
 
+
 def _synthetic_txn_df(n: int = 200, seed: int = 42) -> "pd.DataFrame":
-    import pandas as pd
+
     rng = np.random.default_rng(seed)
     n_pos = max(6, n // 5)
     n_neg = n - n_pos
     labels = np.array([0] * n_neg + [1] * n_pos)
     rng.shuffle(labels)
-    df = pd.DataFrame({
-        "amount": rng.uniform(100, 50000, n),
-        "amount_zscore": rng.standard_normal(n),
-        "velocity_1h": rng.integers(0, 10, n).astype(float),
-        "velocity_24h": rng.integers(0, 50, n).astype(float),
-        "amount_sum_24h": rng.uniform(0, 500000, n),
-        "is_new_payee": rng.integers(0, 2, n).astype(float),
-        "beneficiary_risk": rng.uniform(0, 1, n),
-        "odd_time": rng.integers(0, 2, n).astype(float),
-        "behavior_score": rng.uniform(0, 1, n),
-        "label": labels,
-    })
+    df = pd.DataFrame(
+        {
+            "amount": rng.uniform(100, 50000, n),
+            "amount_zscore": rng.standard_normal(n),
+            "velocity_1h": rng.integers(0, 10, n).astype(float),
+            "velocity_24h": rng.integers(0, 50, n).astype(float),
+            "amount_sum_24h": rng.uniform(0, 500000, n),
+            "is_new_payee": rng.integers(0, 2, n).astype(float),
+            "beneficiary_risk": rng.uniform(0, 1, n),
+            "odd_time": rng.integers(0, 2, n).astype(float),
+            "behavior_score": rng.uniform(0, 1, n),
+            "label": labels,
+        }
+    )
     return df
 
 

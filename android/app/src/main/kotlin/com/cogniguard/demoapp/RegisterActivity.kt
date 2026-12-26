@@ -39,7 +39,7 @@ class RegisterActivity : AppCompatActivity() {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_register)
 
-        client = CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET)
+        client = CogniGuardClient(BuildConfig.API_BASE)
         Signer.resetSequence()
 
         fullNameInput = findViewById(R.id.fullNameInput)

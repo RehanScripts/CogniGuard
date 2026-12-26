@@ -1,4 +1,4 @@
-"""AE encoder embedding store (Phase F4).
+"""AE encoder embedding store.
 
 Runs the encoder half of the LSTM Autoencoder (lstm_encoder.onnx) on a behavioral
 sequence to produce a 16-dim embedding, maintains a per-user centroid in Redis via
@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -71,42 +70,6 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
-@lru_cache(maxsize=1)
-def _load_encoder_session(artifact_uri: str):
-    """Load the lstm_encoder ONNX artifact once per process (cached)."""
-    import onnxruntime as ort
-
-    if artifact_uri.startswith("s3://") or artifact_uri.startswith("models/"):
-        from ..s3_client import get_s3
-        from ..config import settings
-
-        s3_key = (
-            artifact_uri.lstrip("s3://").split("/", 1)[-1]
-            if artifact_uri.startswith("s3://")
-            else artifact_uri
-        )
-        try:
-            obj = get_s3().get_object(Bucket=settings.s3_bucket, Key=s3_key)
-            onnx_bytes = obj["Body"].read()
-        except Exception as exc:
-            logger.warning("embedding_store: failed to load encoder from S3: %s", exc)
-            return None
-    else:
-        # Local file path
-        try:
-            with open(artifact_uri, "rb") as f:
-                onnx_bytes = f.read()
-        except Exception as exc:
-            logger.warning("embedding_store: failed to load encoder from %s: %s", artifact_uri, exc)
-            return None
-
-    try:
-        return ort.InferenceSession(onnx_bytes, providers=["CPUExecutionProvider"])
-    except Exception as exc:
-        logger.warning("embedding_store: ONNX session creation failed: %s", exc)
-        return None
-
-
 def encode(
     behavior_sequence: list[list[float]],
     registry: "Registry",
@@ -116,12 +79,11 @@ def encode(
     Returns the 16-dim embedding, or None if the encoder is unavailable.
     """
     try:
-        model_row = registry.get("lstm_encoder")
+        session = registry.get("lstm_encoder").model
     except LookupError:
-        return None  # encoder not yet trained/registered — silent no-op
-
-    session = _load_encoder_session(model_row.artifact_uri)
-    if session is None:
+        return None  # encoder not registered: the feature is simply off
+    except Exception as exc:  # background task, must never raise
+        logger.warning("embedding_store: encoder unavailable: %s", exc)
         return None
 
     try:

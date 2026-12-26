@@ -11,7 +11,7 @@ private fun mean(values: List<Double>): Double = values.sum() / values.size
 
 /** Population variance/stdev (denominator N, not N-1) -- matches
  * `gateway/app/services/feature_reader.py`'s `statistics.pvariance`/`pstdev` and
- * `behavior-sdk/src/edge.ts`'s identical helper (Implementation.md Phase 18). */
+ * `behavior-sdk/src/edge.ts`'s identical helper. */
 private fun pvariance(values: List<Double>): Double {
     val m = mean(values)
     return mean(values.map { (it - m) * (it - m) })
@@ -22,10 +22,9 @@ private fun pstdev(values: List<Double>): Double = sqrt(pvariance(values))
 private fun magnitude3(x: Double, y: Double, z: Double): Double = sqrt(x * x + y * y + z * z)
 
 /**
- * Mobile edge feature extraction (NFR-10): raw touch/sensor streams never leave the
+ * Mobile edge feature extraction: raw touch/sensor streams never leave the
  * device -- only this derived feature vector is sent, folding into `derived_features`.
- * Mirrors `behavior-sdk/src/edge.ts::extractMobileFeatures` exactly (Implementation.md
- * Phase 18) -- `MobileFeaturesTest` pins both to the same reference values.
+ * Mirrors `behavior-sdk/src/edge.ts::extractMobileFeatures` exactly -- `MobileFeaturesTest` pins both to the same reference values.
  */
 object MobileFeatures {
     fun extract(

@@ -49,7 +49,7 @@ export default function BandDistribution({ rows }: { rows: EventRow[] }) {
           />
           <Bar dataKey="count" radius={[4, 4, 0, 0]}>
             {counts.map((entry) => (
-              <Cell key={entry.bandKey} fill={BAND_COLORS[entry.bandKey] ?? "#176FC1"} />
+              <Cell key={entry.bandKey} fill={BAND_COLORS[entry.bandKey] ?? "#0f766e"} />
             ))}
           </Bar>
         </BarChart>

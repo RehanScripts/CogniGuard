@@ -1,4 +1,4 @@
-"""Continuous identity verification (Implementation.md Phase 20-23).
+"""Continuous identity verification.
 
 Covers the per-user identity scorer, the data-driven enrollment service (no seeding),
 and the identity+trust layer wired into `stack.score` -- including the explicit guard
@@ -200,7 +200,7 @@ def test_fit_distance_calibration_floors_scale_for_tight_enrollment():
     medium/high bands into an instant low->very_high cliff for any live deviation."""
     tight_self_distances = [0.30, 0.31, 0.29, 0.305, 0.295, 0.32, 0.28, 0.31, 0.30, 0.29]
     params = identity.fit_distance_calibration(tight_self_distances)
-    assert params.scale >= 0.5 * params.threshold
+    assert params.scale >= identity.SCALE_FLOOR_RATIO * params.threshold
 
     # A moderate deviation (not a wholesale impostor) -- ~1.5x the fitted threshold --
     # should calibrate to a graded anomaly, not instant saturation.
@@ -286,7 +286,7 @@ _REDIS_LOWANOM = _FakeRedis(
 def test_enrolled_match_allows_low_band():
     base = _baseline()
     result = stack.score(
-        _enrolled_bundle(BehaviorFeatures(), base),  # all-zero vector == baseline median
+        _enrolled_bundle(BehaviorFeatures(typing_speed=0.01), base),  # at the baseline median
         policy=POLICY,
         registry=_registry(),
         redis=_REDIS_LOWANOM,
@@ -317,13 +317,13 @@ def test_ae_stays_active_degraded_genuineness_lowers_trust_and_feeds_xgboost():
     higher bscore still flows into XGBoost (transaction_score rises)."""
     base = _baseline()
     good = stack.score(
-        _enrolled_bundle(BehaviorFeatures(), base, recon=0.0),
+        _enrolled_bundle(BehaviorFeatures(typing_speed=0.01), base, recon=0.0),
         policy=POLICY,
         registry=_registry(),
         redis=_REDIS_LOWANOM,
     )
     degraded = stack.score(
-        _enrolled_bundle(BehaviorFeatures(), base, recon=20.0),
+        _enrolled_bundle(BehaviorFeatures(typing_speed=0.01), base, recon=20.0),
         policy=POLICY,
         registry=_registry(),
         redis=_REDIS_LOWANOM,

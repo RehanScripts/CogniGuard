@@ -10,12 +10,12 @@ import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
 
 /**
- * On-device LSTM Autoencoder inference (Implementation.md Phase 18) -- mirrors
+ * On-device LSTM Autoencoder inference -- mirrors
  * `gateway/app/scoring/autoencoder.py::reconstruction_error`'s masked-MSE formula
  * exactly, over the same `(SEQ_LEN, N_FEATURES)=(16,9)` window
  * (`training/train_lstm_autoencoder.py::export_tflite`'s fixed-batch-size-1 model).
  * Sends only the **raw** reconstruction error to the gateway -- calibration always
- * happens server-side (CLAUDE.md: inference reads Redis only), same as the web path's
+ * happens server-side, same as the web path's
  * server-side AE.
  */
 class AutoencoderTFLite(modelBuffer: ByteBuffer) {
@@ -56,10 +56,8 @@ class AutoencoderTFLite(modelBuffer: ByteBuffer) {
         const val SEQ_LEN = 16
         const val N_FEATURES = 9
 
-        /** Loads the model bundled in `assets/model.tflite` -- a copy of Phase 16's
-         * trained `lstm_autoencoder_tflite` artifact (see `android/README.md` for how
-         * to place it; gitignored, same "tracked in the model registry, not git"
-         * policy as `models/`). */
+        /** Loads the model bundled in `assets/model.tflite`, a copy of the TFLite artifact under
+         * `models/lstm_autoencoder_tflite/`. */
         fun fromAsset(context: Context, assetPath: String = "model.tflite"): AutoencoderTFLite {
             val afd = context.assets.openFd(assetPath)
             val channel = (afd.createInputStream() as FileInputStream).channel

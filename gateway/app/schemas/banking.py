@@ -1,8 +1,7 @@
-"""Customer banking read schemas (Phase 28, authorized exception) -- thin, read-only
+"""Customer banking read schemas -- thin, read-only
 over existing Account/Transaction/Beneficiary/User models. PII is masked at the service
 layer before these are constructed. No security telemetry (scores/bands/model names)
-belongs here -- the customer/SOC split applies from this wire contract on, not deferred
-to the Phase 29/30 UI layer."""
+belongs here -- the customer/SOC split applies from this wire contract on."""
 
 from __future__ import annotations
 
@@ -44,6 +43,7 @@ class TransactionOut(BaseModel):
     status: str | None = None
     initiated_at: dt.datetime | None = None
     completed_at: dt.datetime | None = None
+    cooling_until: dt.datetime | None = None  # set while a transfer is held
 
 
 class BeneficiaryOut(BaseModel):

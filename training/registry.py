@@ -1,7 +1,7 @@
-"""`model_registry` writes for offline training (Implementation.md Phase 5).
+"""`model_registry` writes for offline training.
 
 Promoting a new model to `production` archives the previous production row for that
-`model_name` first, so `Registry.get(model_name)` (Phase 6) always resolves exactly one
+`model_name` first, so `Registry.get(model_name)` always resolves exactly one
 production row.
 """
 

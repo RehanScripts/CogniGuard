@@ -1,7 +1,5 @@
-"""Phase 8 acceptance check (Implementation.md lines 520-530), against the real running
-app + the real `Registry()` -- whatever Phase 5/6 actually trained and registered in
-this environment (confirmed deliberately over a synthetic-model override, since real
-model quality is a known, already-documented Phase 5/6 gap, out of scope here).
+"""Against the real running
+app + the real `Registry()` -- whatever models are registered in this environment.
 Assertions are on structure/contract correctness and the decision-action's
 consequences, not on a specific genuine-vs-impostor outcome.
 """
@@ -28,6 +26,7 @@ from app.s3_client import ping as s3_ping
 from app.schemas.behavior import ActionBlock, BehaviorPayload, DeviceInfo, KeyEvent, KeystrokeBlock
 from app.services import integrity
 from app.utils import fingerprint
+from tests.helpers import create_customer
 
 pytestmark = pytest.mark.skipif(
     not (redis_ping() and kafka_ping() and s3_ping()), reason="live infra not reachable"
@@ -72,27 +71,7 @@ def _signed_behavior(
 
 
 def _register_and_consent(client: TestClient, username: str, password: str) -> None:
-    r = client.post(
-        "/api/v1/auth/register",
-        json={"username": username, "password": password, "email": f"{username}@test.local"},
-    )
-    assert r.status_code == 201, r.text
-    data = r.json()
-    challenge_id = data["challenge_id"]
-    # Read OTP directly from Redis (SMTP not configured in test environment).
-    otp = redis_client.get(f"otp:{challenge_id}")
-    assert otp is not None, "OTP not found in Redis"
-    otp_code = otp.decode() if isinstance(otp, bytes) else otp
-    r_verify = client.post(
-        "/api/v1/auth/register/verify-email",
-        json={"challenge_id": challenge_id, "otp_code": otp_code},
-    )
-    assert r_verify.status_code == 200, r_verify.text
-    r2 = client.post(
-        "/api/v1/auth/consent",
-        json={"username": username, "action": "GRANT", "consent_version": "v1"},
-    )
-    assert r2.status_code == 200, r2.text
+    create_customer(client, username, password)
 
 
 @pytest.fixture
@@ -200,7 +179,7 @@ def test_lockout_after_five_failures_other_ip_device_unaffected(username):
 
 
 def test_login_session_id_feeds_the_ae_sequence_buffer(client, username):
-    """Phase 15 follow-up: login mints `kafka_session_id` and scores under it
+    """Login mints `kafka_session_id` and scores under it
     (`session_id` in `FeatureReadContext`) *before* any `Session` row exists. On
     `allow`, that same UUID becomes the real `Session.session_id`, so the AE ring
     buffer login just pushed one row into is the exact buffer continuous-ingest/
@@ -214,8 +193,7 @@ def test_login_session_id_feeds_the_ae_sequence_buffer(client, username):
     )
     assert r.status_code == 200
     body = r.json()
-    if body["action"] != "allow":
-        pytest.skip("model-quality gap: this run didn't resolve to allow")
+    assert body["action"] == "allow", body
 
     from app.utils import security
 
@@ -227,7 +205,7 @@ def test_login_session_id_feeds_the_ae_sequence_buffer(client, username):
 def test_login_verify_branch_carries_kafka_session_id_into_stepup_state(
     client, username, monkeypatch
 ):
-    """Same Phase 15 follow-up as above, for the `verify` branch: the `stepup:{id}`
+    """For the `verify` branch: the `stepup:{id}`
     Redis blob now carries `kafka_session_id` so `verify_step_up` can assign the
     *same* session id login already scored under, instead of a fresh one that would
     orphan login's AE buffer row."""
@@ -325,7 +303,7 @@ def test_step_up_verify_with_demo_otp_completes_login(client, username):
 
 
 def test_step_up_exhausted_attempts_escalate_to_block_and_open_case(client, username):
-    """PRD §10.1 "if fail -> Blocked": repeated step-up failures must escalate from a
+    """ "if fail -> Blocked": repeated step-up failures must escalate from a
     retryable `verify` to `block` once policy `max_attempts` is hit, consume the
     challenge, and open a case (the "alert sent to bank")."""
     from app.models.governance import Case

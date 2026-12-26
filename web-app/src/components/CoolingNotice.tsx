@@ -1,14 +1,10 @@
-interface CoolingNoticeProps {
-  coolingUntil: string;
-}
+import { formatDateTime } from "../format";
 
-export default function CoolingNotice({ coolingUntil }: CoolingNoticeProps) {
-  const until = new Date(coolingUntil);
+export default function CoolingNotice({ coolingUntil }: { coolingUntil: string }) {
   return (
-    <div className="rounded border border-primary-fixed bg-primary-fixed p-4 text-primary">
-      This transfer is on a cooling period until {until.toLocaleString()}. New high-value
-      transfers to recently-added payees are held briefly so a coerced or late-night addition
-      can't immediately drain funds.
-    </div>
+    <p className="rounded-lg bg-primary-fixed p-4 text-sm text-primary">
+      Large transfers to someone you added recently are held until {formatDateTime(coolingUntil)}. If anyone is
+      pressuring you to pay, cancel now: the money has not left your account.
+    </p>
   );
 }

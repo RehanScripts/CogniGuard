@@ -1,4 +1,4 @@
-"""Enrollment contracts (Implementation.md Phase 21).
+"""Enrollment contracts.
 
 Drives the "Security Profile Calibration N/10" banner on web + Android. Progress accrues
 over the user's first ~N genuine login/app-open cycles; on the cycle that reaches

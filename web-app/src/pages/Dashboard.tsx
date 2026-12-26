@@ -1,4 +1,4 @@
-import { ArrowUpRight, CreditCard, History, Search, Send, Shield, ShieldAlert, User } from "lucide-react";
+import { ArrowUpRight, CreditCard, History, Search, Send, Shield, User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -7,16 +7,18 @@ import {
   type EnrollmentProgress,
   type ProfileOut,
   type TransactionOut,
+  displayName as rememberedName,
   getProfile,
   getSessionToken,
   listAccounts,
   listTransactions,
+  rememberName,
 } from "../api";
 import AppHeader from "../components/AppHeader";
 import CalibrationBanner from "../components/CalibrationBanner";
 import Footer from "../components/Footer";
 import TrustBadge from "../components/TrustBadge";
-import { useSessionIngest } from "../hooks/useSessionIngest";
+import { formatDateTime, formatMoney, statusLabel } from "../format";
 
 interface DashboardState {
   username?: string;
@@ -25,29 +27,11 @@ interface DashboardState {
   enrollment?: EnrollmentProgress | null;
 }
 
-function formatCurrency(amount: number | null, currency: string | null): string {
-  if (amount === null) return "--";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: currency ?? "INR",
-    maximumFractionDigits: 2,
-  }).format(amount);
-}
-
-function formatDate(iso: string | null): string {
-  if (!iso) return "--";
-  try {
-    return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
-
 export default function Dashboard() {
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state as DashboardState | null) ?? {};
-  const username = state.username ?? "genuine";
+  const username = state.username ?? rememberedName() ?? "there";
 
   const [profile, setProfile] = useState<ProfileOut | null>(null);
   const [accounts, setAccounts] = useState<AccountOut[]>([]);
@@ -56,12 +40,6 @@ export default function Dashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const { reauthRequired, sessionTerminated, dismissReauth } = useSessionIngest();
-
-  useEffect(() => {
-    if (sessionTerminated) navigate("/login");
-  }, [sessionTerminated, navigate]);
 
   useEffect(() => {
     const token = getSessionToken();
@@ -78,7 +56,10 @@ export default function Dashboard() {
           listTransactions(token, transactionLimit),
         ]);
         if (cancelled) return;
-        if (profileRes.status === 200) setProfile(profileRes.body);
+        if (profileRes.status === 200) {
+          setProfile(profileRes.body);
+          rememberName(profileRes.body.full_name ?? profileRes.body.customer_ref ?? "");
+        }
         if (accountsRes.status === 200) setAccounts(accountsRes.body);
         if (transactionsRes.status === 200) setTransactions(transactionsRes.body);
       } catch {
@@ -104,34 +85,13 @@ export default function Dashboard() {
 
   const filteredTransactions = transactions.filter(
     (tx) =>
-      (tx.beneficiary_name ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (tx.beneficiary_name ?? tx.masked_beneficiary_account ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
       (tx.transfer_type ?? "").toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
   return (
     <div className="flex min-h-screen flex-col bg-background-custom">
       <AppHeader username={displayName} />
-
-      {/* Security re-auth alert */}
-      {reauthRequired && (
-        <div className="border-b border-orange-200 bg-orange-50 px-4 py-3">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <ShieldAlert className="h-5 w-5 shrink-0 text-orange-500" />
-              <p className="text-sm font-semibold text-orange-800">
-                Unusual activity detected. Please verify your identity to continue.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={dismissReauth}
-              className="shrink-0 rounded-lg bg-orange-500 px-4 py-1.5 text-xs font-bold text-white hover:bg-orange-600"
-            >
-              Acknowledged
-            </button>
-          </div>
-        </div>
-      )}
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8">
 
@@ -162,7 +122,7 @@ export default function Dashboard() {
                 </p>
                 <p className="mt-1 font-mono text-sm text-primary-fixed/80">{primaryAccount.masked_account_number}</p>
                 <p className="font-headline mt-2 text-3xl font-bold text-white">
-                  {formatCurrency(primaryAccount.balance, primaryAccount.currency)}
+                  {formatMoney(primaryAccount.balance, primaryAccount.currency)}
                 </p>
                 <p className="mt-1 text-xs capitalize text-primary-fixed/70">{primaryAccount.status}</p>
               </div>
@@ -179,7 +139,7 @@ export default function Dashboard() {
           <div className="flex flex-col gap-3">
             <h3 className="font-headline text-sm font-bold uppercase tracking-wider text-on-surface-variant">Quick Actions</h3>
             {[
-              { icon: Send, label: "Transfer", sub: "NEFT / IMPS / UPI", path: "/transfer", accent: true },
+              { icon: Send, label: "Transfer", sub: "Pay any UPI ID", path: "/transfer", accent: true },
               { icon: History, label: "History", sub: "View all transactions", path: "/transactions", accent: false },
               { icon: Shield, label: "Security", sub: "Devices & sessions", path: "/security", accent: false },
               { icon: User, label: "Profile", sub: "Account settings", path: "/profile", accent: false },
@@ -231,7 +191,7 @@ export default function Dashboard() {
                   </div>
                   <p className="font-mono text-xs text-on-surface-variant">{account.masked_account_number}</p>
                   <p className="font-headline mt-2 text-2xl font-bold text-on-surface">
-                    {formatCurrency(account.balance, account.currency)}
+                    {formatMoney(account.balance, account.currency)}
                   </p>
                   <p className="mt-1 text-[10px] capitalize text-on-surface-variant">{account.status}</p>
                 </div>
@@ -287,22 +247,24 @@ export default function Dashboard() {
               <p className="px-6 py-8 text-center text-sm text-on-surface-variant">No transactions found.</p>
             )}
             {filteredTransactions.map((tx) => {
-              const isDebit = (tx.amount ?? 0) < 0;
+              // Every transaction here is an outgoing transfer; only "allowed" ones took money.
+              const sent = tx.status === "allowed";
+              const open = tx.status === "cooling" || tx.status === "pending";
               return (
                 <div key={tx.transaction_id} className="flex items-center gap-4 px-6 py-4 transition-colors hover:bg-surface-container-low">
-                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${isDebit ? "bg-secondary/10" : "bg-success-custom/10"}`}>
-                    <Send className={`h-4 w-4 ${isDebit ? "text-secondary" : "text-success-custom rotate-180"}`} />
+                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${sent ? "bg-primary/10" : "bg-slate-100"}`}>
+                    <Send className={`h-4 w-4 ${sent ? "text-primary" : "text-slate-400"}`} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="truncate text-sm font-semibold text-on-surface">
                       {tx.beneficiary_name ?? tx.masked_beneficiary_account ?? "Transfer"}
                     </p>
                     <p className="mt-0.5 text-[11px] text-on-surface-variant">
-                      {tx.transfer_type} · {tx.status} · {formatDate(tx.initiated_at)}
+                      {tx.transfer_type} · {statusLabel(tx.status)} · {formatDateTime(tx.initiated_at)}
                     </p>
                   </div>
-                  <p className={`shrink-0 text-sm font-bold ${isDebit ? "text-secondary" : "text-success-custom"}`}>
-                    {isDebit ? "-" : "+"}{formatCurrency(Math.abs(tx.amount ?? 0), tx.currency)}
+                  <p className={`shrink-0 text-sm font-bold ${sent ? "text-on-surface" : open ? "text-slate-500" : "text-slate-400 line-through"}`}>
+                    {sent && "-"}{formatMoney(tx.amount, tx.currency)}
                   </p>
                 </div>
               );

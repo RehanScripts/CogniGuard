@@ -1,4 +1,4 @@
-"""Admin / dashboard contracts — Implementation.md Phase 2 / §4."""
+"""Admin / dashboard contracts."""
 
 import datetime as dt
 from typing import Literal
@@ -158,6 +158,7 @@ class ShapFeatureOut(BaseModel):
 class ShapExplanationOut(BaseModel):
     score_id: str
     model_version: str | None = None
+    method: str = "tree_shap"  # or "component_breakdown" for logins
     top_features: list[ShapFeatureOut] = Field(default_factory=list)
     ai_explanation: str | None = None  # Groq-generated; None when key absent or API down
 

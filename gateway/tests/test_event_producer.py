@@ -5,13 +5,13 @@ import pytest
 
 from app import kafka_client
 from app.schemas.topics import (
+    T_TRANSACTION,
     BehaviorEvent,
     DecisionEvent,
     DeviceEvent,
     LoginEventMsg,
     RiskScoreEvent,
     TransactionEvent,
-    T_TRANSACTION,
 )
 from app.services import event_producer as ep
 

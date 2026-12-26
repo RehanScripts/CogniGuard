@@ -1,55 +1,30 @@
-# Security Policy
+# Security
 
-## Prototype Disclaimer
+CogniGuard is a hackathon prototype. It has not been audited and must not be used with real
+accounts or real customer data.
 
-CogniGuard is a **research prototype** built for a hackathon. It is **not intended for production use** with real financial data or accounts. The security controls described here are implemented for demonstration purposes.
+## Report a vulnerability
 
----
+Please do not open a public issue. Use **Security → Report a vulnerability** on GitHub, or contact
+the owner through their GitHub profile. Describe the steps to reproduce and the impact.
 
-## Supported Versions
+## What is implemented
 
-| Version | Supported |
-|---------|-----------|
-| `main` (latest) | Yes |
-| All others | No |
+| Concern | Measure |
+|---|---|
+| Passwords | Argon2id |
+| Sessions | Short-lived JWTs, revocable at once |
+| Forged or replayed telemetry | HMAC with a key that is valid for one nonce, consumed atomically; growing sequence; clock check |
+| Secrets in clients | None. The gateway will not start outside `dev` and `test` with default secrets |
+| Guessing | Throttling per address and device, never by locking the account; five tries per one-time code |
+| Second factor | Enforced by the server; on Android a signature from a Keystore key |
+| Staff access | Separate tokens and roles, including for the live feed |
+| Payments | Positive amounts only, balance checked under a row lock, holds enforced by the server |
+| Privacy | Consent before storing behaviour; withdrawal deletes it at once |
+| Local ports | Databases listen on `127.0.0.1` only |
 
----
+## Known limits
 
-## Reporting a Vulnerability
-
-If you discover a security vulnerability, please **do not open a public GitHub issue**.
-
-Report vulnerabilities by emailing the repository owner directly (see GitHub profile). Include:
-- A description of the vulnerability
-- Steps to reproduce
-- Potential impact
-- Any suggested remediation
-
-You will receive a response within 72 hours. If the vulnerability is confirmed, a fix will be prioritised and credited to you (unless you prefer anonymity).
-
----
-
-## Security Controls (implemented in this prototype)
-
-| Control | Implementation |
-|---------|---------------|
-| Password hashing | Argon2id (`argon2-cffi`) |
-| Session tokens | Short-lived JWT (HS256), tracked in Redis denylist |
-| Payload integrity | HMAC-SHA256 + single-use nonce + monotonic `seq` + timestamp skew check |
-| Replay protection | Nonce consumed on first use; replay returns `401 NONCE_REUSED` |
-| Brute-force throttling | IP/device throttle (never account lockout) |
-| SQL injection | SQLAlchemy 2.x parameterized queries only |
-| Secret management | All secrets via environment variables / `.env` — never committed |
-| Data minimization | Raw sensor streams extracted on-device; only derived features transmitted |
-| Consent gate | Behavioral capture requires explicit user consent (DPDP Act 2023) |
-| Audit trail | Every `verify`/`block` decision immutably logged with reason codes |
-
----
-
-## Known Limitations (prototype scope)
-
-- `JWT_SECRET` defaults to a weak dev value — **must** be changed before any deployment
-- SMTP credentials in `.env` are plaintext — use a secrets manager in production
-- TLS/HTTPS is not configured in the Docker Compose stack — add a reverse proxy (nginx/traefik) for any non-local deployment
-- The dev OTP fallback (`123456`) is hardcoded — disable `SMTP_*` env bypass in production
-- MinIO credentials default to `minioadmin` — change before exposing to a network
+- A browser fingerprint is a hint, not proof of a device.
+- `APP_ENV=dev` accepts a fixed one-time code and a simulated location. Never expose it.
+- No TLS, secret manager, rate-limiting proxy or backups are included.

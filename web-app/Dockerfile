@@ -7,13 +7,13 @@ FROM node:20-slim
 
 WORKDIR /behavior-sdk
 COPY behavior-sdk/package*.json ./
-RUN npm install
+RUN npm ci
 COPY behavior-sdk/ ./
 RUN npm run build
 
 WORKDIR /app
 COPY web-app/package*.json ./
-RUN npm install
+RUN npm ci
 COPY web-app/ ./
 
 EXPOSE 5173

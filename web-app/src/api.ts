@@ -1,4 +1,4 @@
-// Centralized API client (CLAUDE.md: "All API calls centralized in api.ts"). Field
+// Centralized API client. Field
 // names mirror gateway/app/schemas/decision.py exactly -- never re-derive them.
 import type { BehaviorPayload } from "@cogniguard/behavior-sdk";
 
@@ -65,7 +65,7 @@ export interface DecisionResponse {
   integrity: "OK" | "INTEGRITY_REJECT";
   degraded_mode: boolean;
   model_version: string;
-  // Continuous identity verification (gateway Phase 20-22).
+  // Continuous identity verification.
   trust_score?: number | null;
   behavior_match_score?: number | null;
   device_trust?: number | null;
@@ -74,6 +74,8 @@ export interface DecisionResponse {
 
 export interface PaymentScoreResponse extends DecisionResponse {
   base_score: number;
+  transaction_id?: string | null;
+  status?: string | null;
 }
 
 interface ApiResult<T> {
@@ -83,7 +85,9 @@ interface ApiResult<T> {
 
 async function request<T>(path: string, init: RequestInit): Promise<ApiResult<T>> {
   const res = await fetch(`${API_BASE}${path}`, init);
-  const body = (await res.json()) as T;
+  // 204 has no body; parsing it would throw and make a successful call look failed.
+  const text = await res.text();
+  const body = (text ? JSON.parse(text) : {}) as T;
   return { status: res.status, body };
 }
 
@@ -94,7 +98,7 @@ export function register(
   password: string,
   email?: string,
   fullName?: string,
-): Promise<ApiResult<{ user_id?: string; status?: string; detail?: string }>> {
+): Promise<ApiResult<{ user_id?: string; challenge_id?: string; status?: string; detail?: string }>> {
   return request("/api/v1/auth/register", {
     method: "POST",
     headers: JSON_HEADERS,
@@ -102,14 +106,40 @@ export function register(
   });
 }
 
+export function verifyEmail(
+  challengeId: string,
+  code: string,
+): Promise<ApiResult<{ status?: string; detail?: string }>> {
+  return request("/api/v1/auth/register/verify-email", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ challenge_id: challengeId, otp_code: code }),
+  });
+}
+
+export function resendCode(challengeId: string): Promise<ApiResult<{ detail?: string }>> {
+  return request("/api/v1/auth/otp/resend", {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ challenge_id: challengeId }),
+  });
+}
+
+/** Changing consent needs proof of ownership: the password during signup, a session after. */
 export function setConsent(
   username: string,
   action: "GRANT" | "WITHDRAW",
+  proof: { password: string } | { token: string },
 ): Promise<ApiResult<{ user_id?: string; consent_status?: string; detail?: string }>> {
   return request("/api/v1/auth/consent", {
     method: "POST",
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ username, action, consent_version: "v1" }),
+    headers: "token" in proof ? { ...JSON_HEADERS, Authorization: `Bearer ${proof.token}` } : JSON_HEADERS,
+    body: JSON.stringify({
+      username,
+      action,
+      consent_version: "v1",
+      ...("password" in proof ? { password: proof.password } : {}),
+    }),
   });
 }
 
@@ -161,12 +191,13 @@ export function verifyStepUp(
 }
 
 export function verifyPaymentStepUp(
+  token: string,
   challengeId: string,
   otpOrAssertion: string,
 ): Promise<ApiResult<PaymentScoreResponse>> {
   return request("/api/v1/payment/step-up/verify", {
     method: "POST",
-    headers: JSON_HEADERS,
+    headers: { ...JSON_HEADERS, Authorization: `Bearer ${token}` },
     body: JSON.stringify({ challenge_id: challengeId, otp_or_assertion: otpOrAssertion }),
   });
 }
@@ -191,7 +222,7 @@ export function scorePayment(
   });
 }
 
-// Phase 28's customer banking read schemas (gateway/app/schemas/banking.py) --
+// customer banking read schemas (gateway/app/schemas/banking.py) --
 // deliberately carry no risk/trust fields (see that file's docstring on the
 // customer/SOC split); field names mirror it verbatim.
 export interface ProfileOut {
@@ -227,6 +258,8 @@ export interface TransactionOut {
   status: string | null;
   initiated_at: string | null;
   completed_at: string | null;
+  /** Set while the transfer is held in its cooling-off period. */
+  cooling_until?: string | null;
 }
 
 export interface BeneficiaryOut {
@@ -315,6 +348,31 @@ export function getLoginHistory(token: string): Promise<ApiResult<LoginHistoryOu
   return authedGet("/api/v1/banking/login-history", token);
 }
 
+export function cancelTransfer(
+  token: string,
+  transactionId: string,
+): Promise<ApiResult<{ status?: string; detail?: string }>> {
+  return request(`/api/v1/payment/${transactionId}/cancel`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+/** Ends the session on the server too, so a copied token stops working. */
+export async function logout(): Promise<void> {
+  const token = getSessionToken();
+  clearSessionToken();
+  if (!token) return;
+  try {
+    await request("/api/v1/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Offline: the token still expires by itself.
+  }
+}
+
 const SESSION_TOKEN_KEY = "cogniguard_session_token";
 
 // JWT is short-lived (gateway JWT_TTL_MINUTES=30) and cleared on tab close --
@@ -327,6 +385,18 @@ export function getSessionToken(): string | null {
   return sessionStorage.getItem(SESSION_TOKEN_KEY);
 }
 
+const DISPLAY_NAME_KEY = "cogniguard_display_name";
+
+/** Router state is lost on reload; the greeting should not be. */
+export function rememberName(name: string): void {
+  sessionStorage.setItem(DISPLAY_NAME_KEY, name);
+}
+
+export function displayName(): string | undefined {
+  return sessionStorage.getItem(DISPLAY_NAME_KEY) ?? undefined;
+}
+
 export function clearSessionToken(): void {
   sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  sessionStorage.removeItem(DISPLAY_NAME_KEY);
 }

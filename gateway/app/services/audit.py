@@ -1,5 +1,5 @@
-"""Immutable persistence: `risk_scores` + `decisions` + `audit_logs` (Implementation.md
-Phase 8). Called via FastAPI `BackgroundTasks.add_task(...)` from the routers/flows so
+"""Immutable persistence: `risk_scores` + `decisions` + `audit_logs`. Called via FastAPI
+`BackgroundTasks.add_task(...)` from the routers/flows so
 the writes happen after the response is sent -- this repo's sync SQLAlchemy has no
 native async session, so `BackgroundTasks` is the "off the hot path" mechanism (vs. the
 architecture's notion of an async write).

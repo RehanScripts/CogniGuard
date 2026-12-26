@@ -30,7 +30,7 @@ describe("Transactions", () => {
           amount: 2500,
           currency: "INR",
           transfer_type: "UPI",
-          status: "SUCCESS",
+          status: "allowed",
           initiated_at: "2026-06-20T10:00:00Z",
         },
       ],
@@ -40,7 +40,7 @@ describe("Transactions", () => {
       body: [
         {
           beneficiary_id: "b1",
-          name: "Acme Traders",
+          name: "Acme Traders Pvt",
           masked_account_number: "XXXX5678",
           is_verified: true,
           transfer_count: 3,
@@ -56,6 +56,7 @@ describe("Transactions", () => {
 
     await waitFor(() => expect(screen.getByText("Acme Traders")).toBeInTheDocument());
     expect(screen.getByText(/2,500\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/· Sent ·/)).toBeInTheDocument();
     expect(screen.getByText(/verified/i)).toBeInTheDocument();
   });
 

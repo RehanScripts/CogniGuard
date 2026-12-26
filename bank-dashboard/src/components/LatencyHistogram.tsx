@@ -7,8 +7,7 @@ interface LatencyHistogramProps {
 
 const BUCKET_SIZE_MS = 50;
 
-// Real data from EventOut.latency_ms (already returned by GET /admin/events) -- not a
-// Phase 12 placeholder, unlike DriftPanel/the challenger-shadow view.
+// Real data from EventOut.latency_ms (already returned by GET /admin/events).
 export default function LatencyHistogram({ latenciesMs, budgetMs }: LatencyHistogramProps) {
   if (latenciesMs.length === 0) {
     return <p className="text-sm text-soc-muted">No latency data yet.</p>;
@@ -39,7 +38,7 @@ export default function LatencyHistogram({ latenciesMs, budgetMs }: LatencyHisto
             />
             <Bar dataKey="count" radius={[3, 3, 0, 0]}>
               {data.map((entry) => (
-                <Cell key={entry.bucket} fill={entry.raw > budgetMs ? "#DC2626" : "#176FC1"} />
+                <Cell key={entry.bucket} fill={entry.raw > budgetMs ? "#DC2626" : "#0f766e"} />
               ))}
             </Bar>
           </BarChart>

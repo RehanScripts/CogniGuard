@@ -1,4 +1,4 @@
-"""Unit tests for the Device Trust Engine (UPGRADE_PLAN.md Phase B1).
+"""Unit tests for the Device Trust Engine.
 
 Pure-logic tests — no Redis, no I/O.  Covers every trust branch and the
 hours_since() helper.
@@ -10,7 +10,7 @@ import datetime as dt
 
 import pytest
 
-from app.scoring.device_trust import DeviceTrustResult, _BUDGET_DEFAULTS, compute, hours_since
+from app.scoring.device_trust import _BUDGET_DEFAULTS, DeviceTrustResult, compute, hours_since
 
 # ── compute() ─────────────────────────────────────────────────────────────────
 
@@ -200,7 +200,7 @@ def test_hours_since_naive_datetime() -> None:
     assert result < 0.1
 
 
-# ── policy-driven budgets (Phase B4) ──────────────────────────────────────────
+# ── policy-driven budgets ──────────────────────────────────────────
 
 
 def test_custom_budgets_base_known_override() -> None:

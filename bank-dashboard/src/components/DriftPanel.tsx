@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 
 import { type DriftReportOut, type ModelOut, getDrift, listModels } from "../api";
 
-// Read-only champion/challenger + drift view (Implementation.md Phase 12). Promote/
-// rollback stay API/CLI-only by design (see the Phase 12 plan's scope decision) -- this
+// Read-only champion/challenger + drift view. Promote/
+// rollback stay API/CLI-only by design -- this
 // panel never mutates model_registry, only displays it.
 
 const STAGE_STYLES: Record<string, string> = {

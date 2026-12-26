@@ -1,4 +1,4 @@
-"""XGBoost -> fraud probability (Architecture §5.2/§9.1, Implementation.md Phase 6)."""
+"""XGBoost -> fraud probability."""
 
 from __future__ import annotations
 

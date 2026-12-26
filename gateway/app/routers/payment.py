@@ -1,4 +1,4 @@
-"""Payment router (Implementation.md Phase 8) -- thin, delegates to `payment_flow`."""
+"""Payment router -- thin, delegates to `payment_flow`."""
 
 from __future__ import annotations
 
@@ -10,11 +10,12 @@ from redis import Redis
 from sqlalchemy.orm import Session as DbSession
 
 from .. import deps
+from ..config import settings
 from ..models.session import Session as SessionModel
 from ..models.user import User
 from ..schemas.payment import PaymentScoreRequest, PaymentStepUpVerifyRequest
 from ..scoring.registry import Registry
-from ..services import payment_flow
+from ..services import payment_flow, settlement
 
 router = APIRouter()
 
@@ -33,8 +34,8 @@ def _client_ip(request: Request) -> str:
 
 
 def _client_asn(request: Request) -> int | None:
-    raw = request.headers.get("X-Demo-Asn")
-    return int(raw) if raw else None
+    raw = request.headers.get("X-Demo-Asn", "")
+    return int(raw) if raw.isdigit() and settings.is_local else None
 
 
 @router.post("/score")
@@ -68,8 +69,25 @@ def step_up_verify(
     background_tasks: BackgroundTasks,
     db: DbSession = Depends(deps.get_db),
     redis: Redis = Depends(deps.get_redis),
+    current: tuple[User, SessionModel] = Depends(deps.get_current_user),
 ) -> JSONResponse:
     status_code, response = payment_flow.verify_payment_step_up(
-        db, redis, req, background_tasks=background_tasks
+        db, redis, req, current[0], background_tasks=background_tasks
     )
     return JSONResponse(response.model_dump(), status_code=status_code)
+
+
+@router.post("/{transaction_id}/cancel")
+def cancel(
+    transaction_id: str,
+    db: DbSession = Depends(deps.get_db),
+    current: tuple[User, SessionModel] = Depends(deps.get_current_user),
+) -> JSONResponse:
+    """Withdraw a transfer that is still held for cooling-off or awaiting verification."""
+    try:
+        txn = settlement.cancel(db, current[0].user_id, transaction_id)
+    except LookupError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+    return JSONResponse({"transaction_id": str(txn.transaction_id), "status": txn.status})

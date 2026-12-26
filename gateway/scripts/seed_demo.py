@@ -1,5 +1,5 @@
 """Seed deterministic demo personas + active policy + production models
-(Implementation.md §5, PRD §3.1/§7.1). Runnable standalone:
+. Runnable standalone:
 
     python -m scripts.seed_demo
 
@@ -7,8 +7,7 @@ Idempotent -- safe to run on every container start (`RUN_SEED_ON_START`, see
 entrypoint.sh): existing rows are reused/refreshed rather than duplicated, and Redis
 writes simply overwrite in place.
 
-Only `genuine` gets a Postgres user row. The "impostor" persona (PRD §3.1, erratic
-rhythm / new device / Tallinn geo / recent Mumbai prior) is purely a different signed
+Only `genuine` gets a Postgres user row. The "impostor" persona is purely a different signed
 `BehaviorPayload` presented against the `genuine` username at login time -- it needs no
 user row of its own (mirrors the existing pattern in tests/test_auth_flow.py). Its
 device fingerprint is deliberately never added to `known_devices`, and Tallinn's
@@ -61,8 +60,10 @@ ANALYST_PASSWORD = "Passw0rd!"
 SCAMMER_VPA = "scammer@upi"
 BENEFICIARY_AGE_MINUTES = 40
 
-AVG_AMOUNT_30D = 2000.0  # PRD §5.1 "daily-avg ₹2k"
+AVG_AMOUNT_30D = 2000.0
 STD_AMOUNT_30D = 500.0
+SEEDED_TXNS = 30
+SEEDED_SESSIONS = 40
 
 # Steady "genuine" baseline for the full 9-dim BEHAVIOR_COLUMNS vector that
 # isolation_forest.load_baseline reads from behavior:{id}:baseline.
@@ -131,7 +132,7 @@ def _seed_models() -> None:
 
 def _seed_analysts() -> None:
     """admin@cogniguard.dev (role=admin) + analyst@cogniguard.dev (role=analyst) --
-    Phase 30 demo logins for the bank-dashboard SOC tool."""
+    demo logins for the bank-dashboard SOC tool."""
     with SessionLocal() as db:
         for email, password, role in (
             (ADMIN_EMAIL, ADMIN_PASSWORD, "admin"),
@@ -152,7 +153,13 @@ def _seed_genuine_user() -> uuid.UUID:
                 db, RegisterRequest(username=GENUINE_USERNAME, password=GENUINE_PASSWORD)
             )
         auth_flow.consent_action(
-            db, ConsentRequest(username=GENUINE_USERNAME, action="GRANT", consent_version="v1")
+            db,
+            ConsentRequest(
+                username=GENUINE_USERNAME,
+                password=GENUINE_PASSWORD,
+                action="GRANT",
+                consent_version="v1",
+            ),
         )
         # Read the id out before the session closes -- auth_flow's commits expire ORM
         # attributes, and a detached User would raise on attribute access afterwards.
@@ -179,32 +186,51 @@ def _seed_known_device_and_geo(user_id: uuid.UUID) -> uuid.UUID:
 
 
 def _seed_profile_and_baseline(user_id: uuid.UUID) -> None:
+    # Back to the starting point: repeated demos would otherwise enrol the persona on
+    # whichever typing was used last.
+    redis_client.delete(
+        f"behavior:{user_id}:identity_baseline",
+        f"behavior:{user_id}:enroll",
+        f"behavior:{user_id}:ae_calib",
+    )
     redis_client.hset(
         f"user:{user_id}:profile",
         mapping={
             "avg_amount_30d": str(AVG_AMOUNT_30D),
             "std_amount_30d": str(STD_AMOUNT_30D),
+            # The feature engine continues this running mean/variance. Without the
+            # accumulators the first real payment would replace the seeded history.
+            "_amt_count": str(SEEDED_TXNS),
+            "_amt_mean": str(AVG_AMOUNT_30D),
+            "_amt_m2": str(SEEDED_TXNS * STD_AMOUNT_30D**2),
+            "txn_count_30d": str(SEEDED_TXNS),
             "last_geo_lat": str(GENUINE_GEO[0]),
             "last_geo_lon": str(GENUINE_GEO[1]),
         },
     )
     baseline: dict[str, float] = {}
+    accumulators: dict[str, object] = {}
     for name, mean in _BASELINE_MEANS.items():
         baseline[name] = mean + _RNG.uniform(-0.01, 0.01)
-        baseline[f"{name}_std"] = _BASELINE_STDS[name]
-    redis_client.set(f"behavior:{user_id}:baseline", json.dumps({"_baseline": baseline}))
+        baseline[f"{name}_std"] = std = _BASELINE_STDS[name]
+        accumulators[name] = [SEEDED_SESSIONS, baseline[name], SEEDED_SESSIONS * std**2]
+    redis_client.set(
+        f"behavior:{user_id}:baseline", json.dumps({**accumulators, "_baseline": baseline})
+    )
 
 
 def _seed_beneficiary(user_id: uuid.UUID) -> uuid.UUID:
     """scammer@upi, added ~40 minutes ago. Deliberately NOT added to Redis
     known_beneficiaries -- staying "new" is the whole point of the coercion/
-    NEW_BENEF_HIGHVAL amplifier demo (Implementation.md §7.1 step 3)."""
+    NEW_BENEF_HIGHVAL amplifier demo."""
     with SessionLocal() as db:
         beneficiary = db.scalar(
             select(Beneficiary).where(Beneficiary.account_number == SCAMMER_VPA)
         )
         if beneficiary is None:
-            beneficiary = Beneficiary(account_number=SCAMMER_VPA, beneficiary_type="UPI")
+            beneficiary = Beneficiary(
+                account_number=SCAMMER_VPA, name=SCAMMER_VPA, beneficiary_type="UPI"
+            )
             db.add(beneficiary)
             db.flush()
 

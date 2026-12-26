@@ -5,12 +5,28 @@ import pytest
 
 from app import db as db_module
 from app.redis_client import ping, redis_client
-from app.schemas.behavior import ActionBlock, BehaviorPayload, DeviceInfo, MouseBlock
+from app.schemas.behavior import (
+    ActionBlock,
+    BehaviorPayload,
+    DeviceInfo,
+    KeyEvent,
+    KeystrokeBlock,
+    MouseBlock,
+)
 from app.schemas.features import FeatureReadContext
 from app.scoring import calibration
 from app.services import feature_reader as fr
 
 pytestmark = pytest.mark.skipif(not ping(), reason="Redis not reachable")
+
+
+def _typed_behavior() -> BehaviorPayload:
+    return _behavior(
+        keystroke=KeystrokeBlock(
+            events=[KeyEvent(key="x", down=200.0 * i, up=200.0 * i + 80) for i in range(6)],
+            field_id="username",
+        )
+    )
 
 
 def _behavior(**overrides) -> BehaviorPayload:
@@ -54,12 +70,12 @@ def session_id():
 
 @pytest.fixture
 def population_calibration():
-    """Seeds the global population calibration key (Phase 16 normally does this) so
+    """Seeds the global population calibration key so
     ae_cold_start's "or no calibration available" branch can be exercised both ways.
     Saves/restores rather than unconditionally deleting on teardown -- this key is
-    shared live Redis state, and a blind delete would wipe Phase 16 training's/
+    shared live Redis state, and a blind delete would wipe
     seed_calibration's real seeded value out from under every test that runs after
-    this one in the same suite (Implementation.md Phase 18 depends on it surviving)."""
+    this one in the same suite."""
     previous = redis_client.get(calibration.POPULATION_CALIBRATION_KEY)
     redis_client.set(
         calibration.POPULATION_CALIBRATION_KEY,
@@ -76,7 +92,7 @@ def population_calibration():
 def no_population_calibration():
     """Inverse of `population_calibration`: guarantees the cold-start-stays-true case
     actually has no calibration to find, rather than assuming a fresh/empty Redis --
-    Phase 16 training/seed_calibration durably seeds this key in any environment
+    seed_calibration durably seeds this key in any environment
     that's run them, so a test can't rely on it being absent by default."""
     previous = redis_client.get(calibration.POPULATION_CALIBRATION_KEY)
     redis_client.delete(calibration.POPULATION_CALIBRATION_KEY)
@@ -173,13 +189,13 @@ def test_high_velocity_flag_from_counters(user_id):
     assert bundle.txn.high_velocity is True
 
 
-# --- Phase 14: AE sequence buffer + cold-start gating ---------------------------------
+# --- AE sequence buffer + cold-start gating ---------------------------------
 
 
 def test_no_session_id_skips_sequence_buffer_entirely(user_id):
-    """No caller passes session_id yet (that's Phase 15's job) -- existing callers must
+    """No caller passes session_id yet (that's job) -- existing callers must
     see byte-identical behavior: no Redis write, no sequence assembled."""
-    ctx = FeatureReadContext(behavior=_behavior())
+    ctx = FeatureReadContext(behavior=_typed_behavior())
     bundle = fr.read_bundle(user_id, ctx, redis=redis_client)
 
     assert bundle.behavior_sequence is None
@@ -189,7 +205,7 @@ def test_no_session_id_skips_sequence_buffer_entirely(user_id):
 
 
 def test_web_first_push_pads_and_stays_cold_start(user_id, session_id):
-    ctx = FeatureReadContext(behavior=_behavior(), session_id=session_id)
+    ctx = FeatureReadContext(behavior=_typed_behavior(), session_id=session_id)
     bundle = fr.read_bundle(user_id, ctx, redis=redis_client)
 
     assert bundle.behavior_sequence is not None
@@ -201,7 +217,7 @@ def test_web_first_push_pads_and_stays_cold_start(user_id, session_id):
 def test_web_cold_start_clears_once_min_seq_and_calibration_present(
     user_id, session_id, population_calibration
 ):
-    ctx = FeatureReadContext(behavior=_behavior(), session_id=session_id)
+    ctx = FeatureReadContext(behavior=_typed_behavior(), session_id=session_id)
     bundle = None
     for _ in range(fr.MIN_SEQ):
         bundle = fr.read_bundle(user_id, ctx, redis=redis_client)
@@ -213,7 +229,7 @@ def test_web_cold_start_clears_once_min_seq_and_calibration_present(
 def test_web_cold_start_stays_true_without_calibration_even_past_min_seq(
     user_id, session_id, no_population_calibration
 ):
-    ctx = FeatureReadContext(behavior=_behavior(), session_id=session_id)
+    ctx = FeatureReadContext(behavior=_typed_behavior(), session_id=session_id)
     bundle = None
     for _ in range(fr.MIN_SEQ):
         bundle = fr.read_bundle(user_id, ctx, redis=redis_client)
@@ -223,23 +239,65 @@ def test_web_cold_start_stays_true_without_calibration_even_past_min_seq(
 
 
 def test_web_sequence_buffer_caps_at_seq_len_and_trims_oldest(user_id, session_id):
-    mouse_idx = fr.BEHAVIOR_COLUMNS.index("mouse_velocity_mean")
+    hold_idx = fr.BEHAVIOR_COLUMNS.index("hold_time_avg")
     bundle = None
     for i in range(fr.SEQ_LEN + 4):
-        behavior = _behavior(
-            mouse=MouseBlock(moves=[{"x": 0, "y": 0, "t": 0}, {"x": i * 10, "y": 0, "t": 10}])
-        )
+        keys = [KeyEvent(key="x", down=0, up=50 + i), KeyEvent(key="x", down=200, up=250 + i)]
+        behavior = _behavior(keystroke=KeystrokeBlock(events=keys, field_id="f"))
         ctx = FeatureReadContext(behavior=behavior, session_id=session_id)
         bundle = fr.read_bundle(user_id, ctx, redis=redis_client)
 
-    real_values = [
-        row[mouse_idx]
-        for row, is_real in zip(bundle.behavior_sequence, bundle.behavior_sequence_mask)
-        if is_real
-    ]
-    assert len(real_values) == fr.SEQ_LEN
-    assert min(real_values) == 4.0  # i=0..3 trimmed away
-    assert max(real_values) == float(fr.SEQ_LEN + 3)
+    holds = [row[hold_idx] for row in bundle.behavior_sequence]
+    assert bundle.behavior_sequence_mask == [True] * fr.SEQ_LEN
+    assert holds == [50 + i for i in range(4, fr.SEQ_LEN + 4)]  # the first four fell out
+
+
+def test_pointer_only_events_stay_out_of_the_typing_window(user_id, session_id):
+    moves = [{"x": 0, "y": 0, "t": 0}, {"x": 40, "y": 0, "t": 10}]
+    ctx = FeatureReadContext(
+        behavior=_behavior(mouse=MouseBlock(moves=moves)), session_id=session_id
+    )
+    bundle = fr.read_bundle(user_id, ctx, redis=redis_client)
+    assert bundle.behavior.mouse_velocity_mean == 4.0
+    assert bundle.behavior_sequence is None
+
+
+@pytest.mark.parametrize(
+    "utc, odd",
+    [
+        ("2026-06-17T05:00:00Z", False),  # 10:30 in Mumbai, a normal morning
+        ("2026-06-17T20:30:00Z", True),  # 02:00 in Mumbai
+        ("2026-06-17T02:00:00+05:30", True),
+    ],
+)
+def test_odd_hours_are_judged_in_the_banks_timezone(user_id, utc, odd):
+    bundle = fr.read_bundle(
+        user_id, FeatureReadContext(behavior=_behavior(ts=utc)), redis=redis_client
+    )
+    assert bundle.txn.odd_time is odd
+
+
+def test_pauses_between_fields_are_not_typing_rhythm(user_id):
+    def features(gap):
+        first = [KeyEvent(key="x", down=200.0 * i, up=200.0 * i + 80) for i in range(6)]
+        t0 = first[-1].up + gap
+        second = [KeyEvent(key="x", down=t0 + 200.0 * i, up=t0 + 200.0 * i + 80) for i in range(6)]
+        behavior = _behavior(keystroke=KeystrokeBlock(events=first + second, field_id="f"))
+        return fr.read_bundle(
+            user_id, FeatureReadContext(behavior=behavior), redis=redis_client
+        ).behavior
+
+    paused = features(gap=9000)
+    assert paused.key_latency_avg == 120
+    assert paused.typing_rhythm_std == 0
+    assert paused.typing_speed == pytest.approx(features(gap=120).typing_speed, rel=0.1)
+
+
+def test_amount_zscore_is_bounded_and_needs_history():
+    assert fr.amount_zscore(500, 0, 0) == 0  # no history
+    assert fr.amount_zscore(1e6, 100, 0) == fr.MAX_ABS_ZSCORE  # identical past payments
+    assert fr.usual_amount({"txn_count_30d": "2", "avg_amount_30d": "100"}) == 0
+    assert fr.usual_amount({"txn_count_30d": "9", "avg_amount_30d": "100"}) == 100
 
 
 def test_mobile_first_event_folds_recon_error_but_stays_cold_start(
@@ -248,7 +306,7 @@ def test_mobile_first_event_folds_recon_error_but_stays_cold_start(
     """A single mobile event (the login case) is AE-cold-start even with the device's
     recon error AND a population calibration present -- the session hasn't accumulated
     MIN_SEQ real rows, so AE-as-primary stays gated and the decision falls back to the
-    IF shadow, biasing to `verify` not `block` (CLAUDE.md invariant 9). Regression guard
+    IF shadow, biasing to `verify` not `block`. Regression guard
     for the false-block of a genuine first mobile login. The device's error still folds
     through (logged/visible), and the per-session ring buffer now tracks the row count."""
     behavior = _behavior(

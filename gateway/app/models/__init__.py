@@ -1,7 +1,5 @@
 """SQLAlchemy models (OLTP system of record). Importing this package registers all
-tables on ``Base.metadata`` so Alembic autogenerate and create_all see them. The
-canonical 16 tables are PRD §17.1's schema; `Analyst` (Phase 30) is a documented
-exception beyond it, same pattern as Phase 28's banking tables."""
+tables on ``Base.metadata`` so Alembic autogenerate and create_all see them."""
 
 from .analyst import Analyst
 from .behavior import BehaviorSample

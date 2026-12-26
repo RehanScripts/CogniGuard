@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mark of the fictional demo bank: a shield with a pulse line. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:pathData="M16,6l8,3.2v6.3c0,5 -3.3,8.9 -8,10.5c-4.7,-1.6 -8,-5.5 -8,-10.5V9.2z"
+        android:strokeWidth="2"
+        android:strokeColor="@color/bank_primary"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M11.5,16h2.2l1.6,-3.4l2,6l1.4,-2.6h2"
+        android:strokeWidth="1.8"
+        android:strokeColor="@color/bank_primary"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

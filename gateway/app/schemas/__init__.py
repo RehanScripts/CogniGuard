@@ -1,4 +1,4 @@
-"""Canonical Pydantic v2 contracts — Architecture §5 / §4.2."""
+"""Canonical Pydantic v2 contracts"""
 
 from .auth import (
     ConsentRequest,

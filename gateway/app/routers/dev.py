@@ -6,8 +6,9 @@ mounted in main.py; if app_env != 'dev' the module isn't imported.
 """
 
 from fastapi import APIRouter, HTTPException
-from ..redis_client import redis_client
+
 from ..config import settings
+from ..redis_client import redis_client
 
 router = APIRouter()
 

@@ -13,7 +13,7 @@ export default function CoercionCheck({ amount, onConfirm, onCancel }: CoercionC
       <p className="mt-1 text-sm text-secondary-container">Is someone instructing you to do this right now?</p>
       <div className="mt-3 flex gap-2">
         <button type="button" className="rounded bg-secondary px-3 py-1 text-white hover:bg-secondary-container" onClick={onCancel}>
-          Cancel -- I'm being told what to do
+          Cancel, I'm being told what to do
         </button>
         <button
           type="button"

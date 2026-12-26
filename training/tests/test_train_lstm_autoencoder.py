@@ -1,4 +1,4 @@
-"""Phase 16 acceptance check (Implementation.md lines 779-786): the LSTM Autoencoder
+"""the LSTM Autoencoder
 architecture trains on synthetic genuine sequences and separates anomaly-injected
 windows by reconstruction error, and both serving exports (ONNX, TFLite) match the
 trained Keras model within tolerance. No live infra: this exercises the pure model/
@@ -23,8 +23,8 @@ pytest.importorskip("tf2onnx")
 
 from app.scoring.calibration import calibrate_ae  # noqa: E402
 from training.train_lstm_autoencoder import (  # noqa: E402
-    NORMALIZATION_VARIANCE_FLOOR,
     N_FEATURES,
+    NORMALIZATION_VARIANCE_FLOOR,
     SEQ_LEN,
     build_model,
     export_onnx,
@@ -69,7 +69,9 @@ def _synthetic_genuine(rng: np.random.Generator, n: int = N_SEQUENCES) -> np.nda
 
 def _fit(windows: np.ndarray, masks: np.ndarray, *, epochs: int = EPOCHS):
     feature_mean, feature_var = feature_stats(windows, masks)
-    training_model, serving_model = build_model(feature_mean=feature_mean, feature_var=feature_var)
+    training_model, serving_model, _ = build_model(
+        feature_mean=feature_mean, feature_var=feature_var
+    )
     normalized_targets = (windows - feature_mean) / np.sqrt(feature_var)
     training_model.fit(
         windows, normalized_targets, sample_weight=masks, epochs=epochs, batch_size=32, verbose=0
@@ -113,7 +115,7 @@ def test_feature_stats_floors_zero_variance_dims():
 def test_build_model_has_expected_io_shape():
     mean = np.zeros(N_FEATURES, dtype=np.float32)
     var = np.ones(N_FEATURES, dtype=np.float32)
-    training_model, serving_model = build_model(feature_mean=mean, feature_var=var)
+    training_model, serving_model, _ = build_model(feature_mean=mean, feature_var=var)
     assert training_model.input_shape == (None, SEQ_LEN, N_FEATURES)
     assert training_model.output_shape == (None, SEQ_LEN, N_FEATURES)
     assert serving_model.input_shape == (None, SEQ_LEN, N_FEATURES)
@@ -131,7 +133,9 @@ def test_training_reduces_loss_on_synthetic_genuine_sequences():
     genuine = _synthetic_genuine(rng, n=64)
     masks = np.ones((len(genuine), SEQ_LEN), dtype=np.float32)
     feature_mean, feature_var = feature_stats(genuine, masks)
-    training_model, _serving_model = build_model(feature_mean=feature_mean, feature_var=feature_var)
+    training_model, _serving_model, _ = build_model(
+        feature_mean=feature_mean, feature_var=feature_var
+    )
     normalized_targets = (genuine - feature_mean) / np.sqrt(feature_var)
     history = training_model.fit(
         genuine, normalized_targets, sample_weight=masks, epochs=80, batch_size=32, verbose=0
@@ -152,7 +156,7 @@ def test_anomaly_injected_windows_score_higher_recon_error(trained_model_and_dat
 
 
 def test_anomaly_injected_windows_calibrate_above_genuine(trained_model_and_data):
-    """End-to-end through the real calibration layer (Phase 13): fit params on a
+    """End-to-end through the real calibration layer: fit params on a
     held-out genuine split, then check the calibrated Behavior_Score actually
     separates genuine from anomalous in [0,1] space, not just in raw recon-error
     units."""

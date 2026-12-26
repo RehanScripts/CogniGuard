@@ -1,5 +1,5 @@
-"""§10.3 payment scoring orchestration (Architecture §6.2/§6.6, Implementation.md
-Phase 8): integrity verify -> resolve beneficiary -> emit transaction_event -> build
+"""Payment scoring orchestration: integrity verify -> resolve beneficiary -> emit
+transaction_event -> build
 `TxnContext` -> stacked score with amplifiers -> risk×action decide -> step-up factor if
 `verify` -> transaction-fraud-layer controls -> persist + emit + return.
 
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 import uuid
 
 from fastapi import BackgroundTasks
@@ -36,17 +37,17 @@ from ..schemas.payment import (
 )
 from ..schemas.scoring import ReasonCode
 from ..scoring import shadow, stack
-from ..scoring.amplifiers import NEW_PAYEE_AMOUNT_RATIO, TxnContext
+from ..scoring.amplifiers import NEW_PAYEE_AMOUNT_NO_HISTORY, NEW_PAYEE_AMOUNT_RATIO, TxnContext
 from ..scoring.registry import Registry
 from ..utils import fingerprint
-from . import audit, case_mgmt, event_producer, feature_reader, integrity
+from . import audit, case_mgmt, event_producer, feature_reader, integrity, settlement
 from .adaptive_auth import accepts_assertion, select_factor
-from .otp import generate_otp, send_otp_email
 from .decision_engine import decide
+from .otp import generate_otp, send_otp_email
 from .policy import active_policy
 from .txn_fraud_layer import resolve_controls
 
-LARGE_AMOUNT_FALLBACK = 50_000.0  # cold-start accounts with no daily_avg_amount history yet
+LARGE_AMOUNT_FALLBACK = 50_000.0  # large for anyone, whatever their history
 
 
 def _now() -> dt.datetime:
@@ -106,6 +107,7 @@ def _resolve_beneficiary(
     if beneficiary is None:
         beneficiary = Beneficiary(
             account_number=beneficiary_vpa or beneficiary_id,
+            name=beneficiary_vpa,  # what the customer typed; UPI name lookup is out of scope
             beneficiary_type="UPI" if beneficiary_vpa else "BANK",
         )
         db.add(beneficiary)
@@ -131,12 +133,27 @@ def _resolve_beneficiary(
 def _action_type(is_new_payee: bool, amount: float, daily_avg_amount: float) -> str:
     if not is_new_payee:
         return "transfer_known_payee_small"
-    is_large = (
-        daily_avg_amount <= 0
-        or amount > NEW_PAYEE_AMOUNT_RATIO * daily_avg_amount
-        or amount >= LARGE_AMOUNT_FALLBACK
-    )
+    if daily_avg_amount <= 0:
+        is_large = amount >= NEW_PAYEE_AMOUNT_NO_HISTORY
+    else:
+        is_large = (
+            amount > NEW_PAYEE_AMOUNT_RATIO * daily_avg_amount or amount >= LARGE_AMOUNT_FALLBACK
+        )
     return "transfer_new_payee_large" if is_large else "transfer_known_payee_small"
+
+
+def _refused(session: SessionModel, redis: Redis, code: str) -> PaymentScoreResponse:
+    """A business-rule refusal. Nothing suspicious happened, so nothing is scored and the
+    session keeps the risk it already had."""
+    raw = redis.get(_k_session_risk(str(session.session_id)))
+    current = json.loads(raw) if raw else {}
+    return PaymentScoreResponse(
+        action="block",
+        entity_type="transaction",
+        risk_score=float(current.get("final_risk_score", 0.0)),
+        risk_band=current.get("risk_band", "low"),
+        reason_codes=[ReasonCode(code=code)],
+    )
 
 
 def score_payment(
@@ -151,6 +168,7 @@ def score_payment(
     asn: int | None,
     background_tasks: BackgroundTasks,
 ) -> tuple[int, PaymentScoreResponse]:
+    started = time.perf_counter()
     policy = active_policy(redis=redis)
 
     ok, reason = integrity.verify(req.behavior, seq_binding=str(session.session_id), redis=redis)
@@ -168,20 +186,18 @@ def score_payment(
     fingerprint.get_or_create_user_device(db, user.user_id, device.device_id)
     db.commit()
 
-    beneficiary, user_beneficiary, just_added_payee = _resolve_beneficiary(
+    account = db.scalar(select(Account).where(Account.user_id == user.user_id))
+    account_balance = float(account.balance) if account and account.balance is not None else None
+    if account_balance is None or req.amount > account_balance:
+        return 422, _refused(session, redis, "INSUFFICIENT_FUNDS")
+
+    beneficiary, user_beneficiary, _ = _resolve_beneficiary(
         db, user.user_id, req.beneficiary_id, req.beneficiary_vpa
     )
+    if beneficiary is None:
+        return 422, _refused(session, redis, "BENEFICIARY_REQUIRED")
 
     transaction_id = uuid.uuid4()
-    event_producer.emit_transaction_event(
-        user_id=str(user.user_id),
-        transaction_id=str(transaction_id),
-        amount=req.amount,
-        beneficiary_id=str(beneficiary.beneficiary_id) if beneficiary else None,
-        transfer_type=req.transfer_type,
-        is_new_payee=just_added_payee,
-    )
-
     ctx = FeatureReadContext(
         behavior=req.behavior,
         device_id=str(device.device_id),
@@ -197,9 +213,6 @@ def score_payment(
     )
     is_new_payee = bundle.txn.is_new_payee
 
-    account = db.scalar(select(Account).where(Account.user_id == user.user_id))
-    account_balance = float(account.balance) if account and account.balance is not None else None
-
     payee_age_minutes = None
     if user_beneficiary is not None and user_beneficiary.added_at is not None:
         payee_age_minutes = (_now() - user_beneficiary.added_at).total_seconds() / 60.0
@@ -212,7 +225,7 @@ def score_payment(
         new_payee_count_recent += 1
 
     profile = redis.hgetall(f"user:{user.user_id}:profile")
-    daily_avg_amount = float(profile.get("avg_amount_30d") or 0.0)
+    daily_avg_amount = feature_reader.usual_amount(profile)
 
     txn_ctx = TxnContext(
         payee_age_minutes=payee_age_minutes,
@@ -234,20 +247,9 @@ def score_payment(
         cold_start=bundle.cold_start,
         degraded=result.degraded_mode,
     )
-    step_up = None
-    if decision.action == "verify":
-        step_up = select_factor(decision.assurance or "light", None, policy["stepup"])
-        challenge = AuthChallenge(challenge_type=step_up.challenge_type, status="issued")
-        db.add(challenge)
-        db.flush()
-        step_up.challenge_id = str(challenge.challenge_id)
-        if step_up.challenge_type in ("OTP", "MPIN"):
-            otp_code = generate_otp(step_up.challenge_id, redis)
-            background_tasks.add_task(send_otp_email, user.email or "", otp_code)
-
     txn_controls = resolve_controls(result.risk_band, result.amplifiers, txn_ctx, policy)
     # decision_engine's RISK_ACTION_MATRIX cooling_off/reconfirm cells (e.g. low risk +
-    # high stakes -> "verify + cooling-off", PRD §10.2) are a separate signal from
+    # high stakes -> "verify + cooling-off") are a separate signal from
     # txn_fraud_layer's band/amplifier-driven trigger -- merge both in so a matrix cell
     # that calls for cooling/reconfirm isn't silently dropped just because no amplifier
     # fired and the band itself isn't high/very_high.
@@ -257,32 +259,57 @@ def score_payment(
     if decision.reconfirm and not txn_controls.reconfirm:
         txn_controls.reconfirm = policy.get("cooling_off", {}).get("reconfirm_channel", "APP_PUSH")
 
+    # A control asks the customer something before the money moves. That needs a step to
+    # stop at, so an otherwise clean transfer that trips one is verified, not just sent.
+    if decision.action == "allow" and (txn_controls.manual_amount or txn_controls.coercion_check):
+        decision = decision.model_copy(update={"action": "verify", "assurance": "light"})
+
+    step_up = None
+    if decision.action == "verify":
+        step_up = select_factor(decision.assurance or "light", {"OTP", "MPIN"}, policy["stepup"])
+        challenge = AuthChallenge(challenge_type=step_up.challenge_type, status="issued")
+        db.add(challenge)
+        db.flush()
+        step_up.challenge_id = str(challenge.challenge_id)
+        if step_up.challenge_type in ("OTP", "MPIN"):
+            otp_code = generate_otp(step_up.challenge_id, redis)
+            background_tasks.add_task(send_otp_email, user.email or "", otp_code)
+
     if txn_controls.cooling_until and user_beneficiary is not None:
         user_beneficiary.cooling_until = dt.datetime.fromisoformat(txn_controls.cooling_until)
 
-    status_map = {"allow": "allowed", "verify": "verified", "block": "blocked"}
-    db.add(
-        Transaction(
-            transaction_id=transaction_id,
-            user_id=user.user_id,
-            account_id=account.account_id if account else None,
-            session_id=session.session_id,
-            device_id=device.device_id,
-            beneficiary_id=beneficiary.beneficiary_id if beneficiary else None,
-            amount=req.amount,
-            currency="INR",
-            transfer_type=req.transfer_type,
-            channel=req.channel,
-            is_new_payee=is_new_payee,
-            status=status_map[decision.action],
-            transaction_risk_score=result.final_risk_score,
-            decision=decision.action,
-            decision_reason={
-                "reason_codes": [rc.model_dump() for rc in result.reason_codes],
-                "amplifiers": [a.model_dump() for a in result.amplifiers],
-            },
-        )
+    status_map = {
+        "allow": settlement.PENDING,  # approve() below settles or holds it
+        "verify": settlement.PENDING,
+        "block": settlement.BLOCKED,
+    }
+    transaction = Transaction(
+        transaction_id=transaction_id,
+        user_id=user.user_id,
+        account_id=account.account_id if account else None,
+        session_id=session.session_id,
+        device_id=device.device_id,
+        beneficiary_id=beneficiary.beneficiary_id if beneficiary else None,
+        amount=req.amount,
+        currency="INR",
+        transfer_type=req.transfer_type,
+        channel=req.channel,
+        is_new_payee=is_new_payee,
+        status=status_map[decision.action],
+        transaction_risk_score=result.final_risk_score,
+        decision=decision.action,
+        decision_reason={
+            "reason_codes": [rc.model_dump() for rc in result.reason_codes],
+            "amplifiers": [a.model_dump() for a in result.amplifiers],
+            "cooling_until": txn_controls.cooling_until,
+            # Exactly what the model saw, so an analyst's SHAP request later explains this
+            # decision and not a reconstruction of it.
+            "model_features": bundle.xgb_features(result.behavior_score),
+        },
     )
+    db.add(transaction)
+    if decision.action == "allow":
+        settlement.approve(db, transaction)
     db.commit()
 
     response = PaymentScoreResponse(
@@ -299,6 +326,8 @@ def score_payment(
         degraded_mode=result.degraded_mode,
         model_version=result.model_version,
         base_score=result.base_score,
+        transaction_id=str(transaction_id),
+        status=transaction.status,
         trust_score=result.trust_score,
         behavior_match_score=result.behavior_match_score,
         behavior_score_source=result.behavior_score_source,
@@ -332,6 +361,8 @@ def score_payment(
     )
 
     _pre_score_id = uuid.uuid4()
+    # Request received to decision made, password hashing included; what the budgets cover.
+    result.latency_ms = round((time.perf_counter() - started) * 1000)
     background_tasks.add_task(
         audit.persist_scoring_outcome,
         db,
@@ -396,14 +427,14 @@ def verify_payment_step_up(
     db: DbSession,
     redis: Redis,
     req: PaymentStepUpVerifyRequest,
+    user: User,
     *,
     background_tasks: BackgroundTasks,
 ) -> tuple[int, PaymentScoreResponse]:
-    """Resolves a pending transaction's step-up (Implementation.md Phase 7/8 parity with
-    `auth_flow.verify_step_up`): the original score stands -- only the action and the
+    """Resolves a pending transaction's step-up: the original score stands -- only the action and the
     `Transaction` row's status flip on success/exhaustion, nothing is re-scored."""
     raw = redis.get(_k_txn_stepup(req.challenge_id))
-    if raw is None:
+    if raw is None or json.loads(raw)["user_id"] != str(user.user_id):
         return 404, PaymentScoreResponse(
             action="block",
             entity_type="transaction",
@@ -433,13 +464,13 @@ def verify_payment_step_up(
 
         if attempts >= max_attempts:
             # Exhausted retries -> escalate to block + alert, same as login's step-up
-            # (PRD §10.1 "if fail -> Blocked").
+            # .
             if challenge is not None:
                 challenge.status = "failed"
                 challenge.resolved_at = _now()
             transaction = db.get(Transaction, transaction_id)
             if transaction is not None:
-                transaction.status = "blocked"
+                transaction.status = settlement.BLOCKED
                 transaction.decision = "block"
                 transaction.completed_at = _now()
             db.commit()
@@ -463,12 +494,22 @@ def verify_payment_step_up(
         challenge.resolved_at = _now()
 
     transaction = db.get(Transaction, transaction_id)
-    if transaction is not None:
-        transaction.status = "allowed"
-        transaction.decision = "allow"
-        transaction.completed_at = _now()
+    if transaction is None or transaction.status != settlement.PENDING:
+        # Cancelled in another tab while the code was being typed.
+        db.commit()
+        redis.delete(_k_txn_stepup(req.challenge_id))
+        return 409, stored_response.model_copy(
+            update={"action": "block", "reason_codes": [ReasonCode(code="NOT_PENDING")]}
+        )
+    transaction.decision = "allow"
+    settlement.approve(db, transaction)
     db.commit()
+    if transaction.status == settlement.FAILED:
+        redis.delete(_k_txn_stepup(req.challenge_id))
+        return 422, stored_response.model_copy(
+            update={"action": "block", "reason_codes": [ReasonCode(code="INSUFFICIENT_FUNDS")]}
+        )
 
     redis.delete(_k_txn_stepup(req.challenge_id))
 
-    return 200, stored_response.model_copy(update={"action": "allow"})
+    return 200, stored_response.model_copy(update={"action": "allow", "status": transaction.status})

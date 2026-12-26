@@ -4,7 +4,7 @@
     <corners android:radius="16dp" />
     <gradient
         android:angle="135"
-        android:startColor="@color/cbi_primary_light_accent"
-        android:centerColor="@color/cbi_primary"
-        android:endColor="@color/cbi_primary_dark" />
+        android:startColor="@color/bank_primary_light_accent"
+        android:centerColor="@color/bank_primary"
+        android:endColor="@color/bank_primary_dark" />
 </shape>

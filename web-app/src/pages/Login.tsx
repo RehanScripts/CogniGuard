@@ -1,39 +1,28 @@
 import { CogniGuard } from "@cogniguard/behavior-sdk";
-import { AlertOctagon, ArrowRight, CheckCircle, Clock, Eye, EyeOff, Lock, Shield, User } from "lucide-react";
+import { AlertOctagon, ArrowRight, Clock, Eye, EyeOff, Lock, User } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import {
-  API_BASE,
-  type DecisionResponse,
   type Hardening,
   login,
   setSessionToken,
 } from "../api";
-import logo from "../assets/logo.jpeg";
-import CalibrationBanner from "../components/CalibrationBanner";
-import ChannelSwitcher from "../components/ChannelSwitcher";
-import ConsentToggle from "../components/ConsentToggle";
-import TrustBadge from "../components/TrustBadge";
-
-// Dev-only demo value mirroring the gateway's JWT_SECRET (see PROGRESS.md's
-// documented known-gap note on behavior-sdk's signing scheme) -- accepted as a
-// prototype simplification, not redesigned here.
-const SIGNING_SECRET = import.meta.env.VITE_SIGNING_SECRET || "change_me_dev_only_super_secret";
+import BrandMark, { BANK_NAME } from "../components/BrandMark";
+import Footer from "../components/Footer";
 
 export default function Login() {
   const navigate = useNavigate();
+  const arrival = useLocation().state as { registered?: boolean; terminated?: boolean; username?: string } | null;
   const formRef = useRef<HTMLFormElement>(null);
-  const [username, setUsername] = useState("genuine");
+  const [username, setUsername] = useState(arrival?.username ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hardening, setHardening] = useState<Hardening | null>(null);
-  const [lastResult, setLastResult] = useState<DecisionResponse | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    CogniGuard.init({ apiBase: API_BASE, signingSecret: SIGNING_SECRET });
     if (formRef.current) {
       CogniGuard.attach(formRef.current, { page: "login" });
     }
@@ -48,7 +37,6 @@ export default function Login() {
     try {
       const behavior = await CogniGuard.collect("LOGIN");
       const { body } = await login(username, password, behavior);
-      setLastResult(body);
 
       const trust = {
         trustScore: body.trust_score,
@@ -68,7 +56,16 @@ export default function Login() {
       }
       if (body.action === "block") {
         setHardening(body.hardening);
-        setError("Login denied.");
+        const code = body.reason_codes[0]?.code;
+        setError(
+          code === "BAD_CREDENTIALS"
+            ? "Wrong username or password."
+            : code === "ACCOUNT_NOT_ACTIVE"
+              ? "Confirm your email address before signing in."
+              : code === "LOCKOUT"
+                ? "Too many attempts from this device. Please wait before trying again."
+                : "This sign-in was blocked because it does not look like you.",
+        );
         return;
       }
       if (body.session_token) {
@@ -90,30 +87,33 @@ export default function Login() {
         style={{ backgroundImage: "radial-gradient(circle at 2px 2px, #c1c7d3 1px, transparent 0)", backgroundSize: "24px 24px" }}
       />
 
-      {lastResult && (
-        <div className="z-10 w-full px-4 pt-4">
-          <div className="mx-auto max-w-6xl">
-            <TrustBadge trustScore={lastResult.trust_score} behaviorMatch={lastResult.behavior_match_score} />
-          </div>
-        </div>
-      )}
-
       <div className="z-10 flex flex-grow items-center justify-center px-4 py-12 md:px-8">
         <div className="flex w-full max-w-6xl flex-col items-center justify-center gap-8 lg:flex-row">
           {/* Login card */}
           <div className="w-full max-w-[440px] rounded-xl border border-outline-variant bg-surface-container-lowest p-8 shadow-xl transition-transform duration-300 hover:scale-[1.01] md:p-10">
             <div className="mb-8 flex flex-col items-center">
-              <span className="mb-4 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-white p-2 shadow-md">
-                <img src={logo} alt="Central Bank of India" className="h-full w-full object-contain" />
-              </span>
+              <div className="mb-4">
+                <BrandMark size="lg" />
+              </div>
               <h1 className="font-headline text-2xl font-bold tracking-tight text-primary">
-                Central Bank of India
+                {BANK_NAME}
               </h1>
               <p className="mt-1 text-center text-xs font-medium uppercase tracking-widest text-on-surface-variant">
-                Secure Portal Access
+                Demo internet banking
               </p>
             </div>
 
+            {arrival?.registered && !error && (
+              <p className="mb-6 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-900">
+                Your account is ready. Sign in to get started.
+              </p>
+            )}
+            {arrival?.terminated && !error && (
+              <p role="alert" className="mb-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-900">
+                You were signed out because the activity in your session no longer looked like you. If it was you,
+                just sign in again.
+              </p>
+            )}
             {error && (
               <div className="mb-6 flex gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-xs leading-relaxed text-rose-800">
                 <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
@@ -135,7 +135,7 @@ export default function Login() {
                   Username
                 </label>
                 <div className="group relative rounded-lg">
-                  <User className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline transition-colors group-focus-within:text-primary" />
+                  <User aria-hidden className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-outline transition-colors group-focus-within:text-primary" />
                   <input
                     id="username"
                     name="username"
@@ -170,10 +170,6 @@ export default function Login() {
                 </div>
               </div>
 
-              <div className="mt-2">
-                <ChannelSwitcher />
-              </div>
-
               <button
                 type="submit"
                 disabled={busy}
@@ -193,14 +189,15 @@ export default function Login() {
               </button>
             </form>
 
-            {lastResult && <CalibrationBanner progress={lastResult.enrollment} />}
-
-            <div className="mt-6 border-t border-outline-variant pt-4">
-              <ConsentToggle username={username} />
-            </div>
+            {import.meta.env.VITE_DEMO_OTP && (
+              <p className="mt-5 rounded-lg bg-surface-container-low p-3 text-center text-xs text-on-surface-variant">
+                Demo customer: <span className="font-mono font-bold">genuine</span> /{" "}
+                <span className="font-mono font-bold">Passw0rd!</span>
+              </p>
+            )}
 
             <div className="mt-4 text-center text-xs text-on-surface-variant">
-              New to Central Bank of India?{" "}
+              New to {BANK_NAME}?{" "}
               <button
                 type="button"
                 className="font-semibold text-primary hover:underline"
@@ -208,17 +205,6 @@ export default function Login() {
               >
                 Create account
               </button>
-            </div>
-
-            <div className="mt-4 flex items-center justify-center gap-4 border-t border-slate-100 pt-4 text-[10px] font-bold uppercase tracking-wider text-slate-500 opacity-70">
-              <div className="flex items-center gap-1">
-                <CheckCircle className="h-3.5 w-3.5 text-emerald-600" />
-                <span>SSL Secured</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <Shield className="h-3.5 w-3.5 text-primary" />
-                <span>256-Bit Encrypted</span>
-              </div>
             </div>
           </div>
 
@@ -228,20 +214,16 @@ export default function Login() {
               <h3 className="font-headline mb-2 text-sm font-bold text-slate-900">CogniGuard Behavioral Engine</h3>
               <p>
                 Every keystroke and pointer movement on this form is captured on-device and signed
-                before submission. Your login is continuously risk-scored -- a genuine pattern
-                signs straight in, an unfamiliar one triggers a step-up check, never a silent block.
+                before submission: when keys go down and up, never which password characters you typed.
+                A familiar pattern signs straight in, an unfamiliar one triggers an extra check.
               </p>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="z-10 mt-auto flex flex-wrap justify-center gap-4 border-t border-slate-200 bg-slate-100 py-4 text-center text-xs text-on-surface-variant">
-        <button className="font-medium hover:text-primary">English</button>
-        <span className="text-outline-variant">|</span>
-        <button className="font-medium hover:text-primary">हिंदी</button>
-        <span className="text-outline-variant">|</span>
-        <button className="font-medium hover:text-primary">मराठी</button>
+      <div className="z-10">
+        <Footer />
       </div>
     </div>
   );

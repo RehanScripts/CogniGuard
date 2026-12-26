@@ -1,13 +1,11 @@
-"""Banking router (Phase 28, authorized exception) -- thin, read-only GET endpoints
+"""Banking router -- thin, read-only GET endpoints
 over existing Account/Transaction/Beneficiary/User models. All behind
 `deps.get_current_user`; no writes, no new models, no security telemetry."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session as DbSession
-
-from fastapi import HTTPException
 
 from .. import deps
 from ..models.session import Session as SessionModel

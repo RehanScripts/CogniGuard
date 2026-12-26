@@ -1,105 +1,106 @@
 # Architecture
 
-## Pipeline Overview
+## The path of one request
 
-```
-Mobile / Web (Central Bank of India UI)
-    │
-    │  Keystroke · Touch · Motion
-    │  HMAC-SHA256 signed, single-use nonce, seq-monotonic
-    ▼
-┌──────────────────────────────────────────────────┐
-│  FastAPI Gateway  (:8000)                        │
-│  • Integrity     nonce/HMAC verify + consume     │
-│  • Auth          Argon2id · JWT · session mgmt   │
-│  • Behavior      continuous re-scoring endpoint  │
-│  • Payment       amplifier overlay · txn controls│
-└────────┬─────────────────────────┬───────────────┘
-         │ Kafka events            │ Decisions / events
-         ▼                         ▼
-┌────────────────┐       ┌────────────────────────┐
-│ Apache Flink   │       │ WebSocket /ws/soc-feed  │
-│ Feature Engine │       │ (SOC dashboard live)    │
-│ Windowed stats │       └────────────────────────┘
-│ → Redis + S3   │
-└───────┬────────┘
-        │ Online features (hot path)
-        ▼
-┌──────────────┐   ┌───────────────────────────────────────┐
-│  Redis 7     │──▶│  Risk Scoring Stack                   │
-│  Feature     │   │  LSTM Autoencoder (ONNX)              │
-│  Store       │   │    → calibration → Behavior_Score     │
-└──────────────┘   │  Isolation Forest (shadow / fallback) │
-                   │  XGBoost (stacked fraud probability)  │
-                   │  Identity Scorer (robust-z distance)  │
-                   │  Decision Engine (policy thresholds)  │
-                   │  Dynamic Risk Amplifiers              │
-                   └───────────────────────────────────────┘
-         │
-         ├──▶ PostgreSQL 16  (OLTP — off hot-path write)
-         └──▶ MinIO / S3     (data lake · model artifacts)
+```mermaid
+sequenceDiagram
+    participant C as Client SDK
+    participant G as Gateway
+    participant R as Redis
+    participant M as Models
+    participant P as PostgreSQL
+    participant K as Kafka
+    C->>G: GET /auth/nonce
+    G-->>C: nonce + signing key, both valid once
+    C->>G: login / payment / session telemetry, signed
+    G->>R: consume nonce, check sequence and signature
+    G->>R: read online features and policy
+    G->>M: behaviour score, identity match, fraud score
+    G->>G: rules, policy, decision
+    G-->>C: allow / verify / block, with reasons
+    G--)P: score, decision, audit row
+    G--)K: events for the feature engine and the SOC feed
 ```
 
-## Core Design Invariants
+Events are published **after** the decision and carry its outcome. A refused login therefore
+never makes the attacker's device "known", and risky sessions never shift a customer's baseline.
 
-| # | Rule |
-|---|------|
-| 1 | **Inference reads Redis only** — never PostgreSQL on the scoring hot path |
-| 2 | **LSTM AE primary, IF shadow** — AE reconstruction error → calibration → `Behavior_Score`; IF runs alongside in shadow and is the cold-start / degraded-mode fallback |
-| 3 | **Single stacked probability** — `Behavior_Score` → XGBoost → one fraud probability → one policy threshold |
-| 4 | **Nonce+HMAC payload binding** — each telemetry payload is single-use; replay / MITM is rejected at the integrity layer |
-| 5 | **Continuous re-scoring** — risk is a property of the whole session; a low login can escalate later |
-| 6 | **Policy-driven bands** — thresholds, amplifier multipliers, and challenge types come from the active policy in Redis, never hardcoded |
-| 7 | **Cold-start → verify** — new users / channels lean on Isolation Forest + rules and bias to `verify`, never `block` |
-| 8 | **Graceful degradation** — XGBoost unavailable → IF + rules; Redis degraded → bias to verify; always tag `degraded_mode` |
-| 9 | **Anti-poisoning quarantine** — step-up-passed telemetry is quarantined before any training use |
-| 10 | **Full audit trail** — every `verify`/`block` carries reason codes; `model_version` stamped on every `risk_scores` row |
+## Components
 
-## Risk Bands & Decisions
+| Part | Job | Code |
+|---|---|---|
+| Capture SDKs | Record timing, strip password characters, sign | `behavior-sdk/`, `android/capture-sdk/` |
+| Integrity | One-time nonce, HMAC, sequence, clock skew | `services/integrity.py` |
+| Feature reader | Redis features + this request → model input | `services/feature_reader.py` |
+| Scoring stack | Routes between models, combines, applies rules | `scoring/stack.py` |
+| Policy and decision | Score × stakes → action, factors, holds | `services/policy.py`, `services/decision_engine.py` |
+| Flows | Login, payment, continuous re-scoring | `services/{auth,payment,behavior}_flow.py` |
+| Settlement | Ledger moves, holds, cancellation | `services/settlement.py`, `jobs/settle.py` |
+| Feature engine | Events → running features in Redis | `flink-jobs/sinks.py` |
+| Governance | Registry, champion/challenger, drift | `scoring/registry.py`, `scoring/shadow.py`, `training/` |
 
-| Band | Score | Default Action |
-|------|-------|----------------|
-| `low` | 0 – 30 | `allow` |
-| `medium` | 30 – 60 | `verify` (light: OTP / MPIN) |
-| `high` | 60 – 85 | `verify` (strong: biometric / passkey) |
-| `very_high` | ≥ 85 | `block` + alert + case opened |
+Paths without a folder are under `gateway/app/`.
 
-## Dynamic Risk Amplifiers
+## Scoring
 
-Multiplicative overlays applied at payment time (`final = clamp(base × Π multipliers, 0, 100)`):
+| Signal | Model | Used when |
+|---|---|---|
+| Is this human input? | LSTM autoencoder: ONNX in the gateway, TFLite on Android | A session has at least four typed samples, or the phone sent its own result |
+| Is this ordinary input? | Isolation Forest, relative to the user's running baseline | Before that, and as fallback |
+| Is this *this* customer? | Robust distance from the profile built from ten verified logins | Once enrolled |
+| Can we trust the device? | Rule score: known, rooted, emulator, VPN, bound key | Always |
+| Is this payment fraud? | XGBoost on payment features + behaviour score | Payments |
 
-| Amplifier | Trigger | Multiplier |
-|-----------|---------|-----------|
-| `NEW_BENEF_HIGHVAL` | New beneficiary, amount > threshold | ×1.5 |
-| `RAPID_FAN_OUT` | Many beneficiaries in short window | ×1.4 |
-| `DRAIN_MAX_OUT` | Amount approaches account limit | ×1.3 |
-| `COERCION_TIME` | Duress indicators (active call, etc.) | ×1.2 |
+Nine behaviour features are shared by every model and client: typing speed, key latency, rhythm
+variation, hold time, swipe velocity, swipe angle, touch pressure, acceleration variance and
+pointer speed. A feature whose input was not used counts as *not measured*, not as zero.
 
-## Kafka Topics
+**Payment rules** multiply the score. The multipliers live in the policy.
 
-| Topic | Direction | Purpose |
-|-------|-----------|---------|
-| `behavior_events` | Gateway → Flink | Raw behavioral signals |
-| `device_events` | Gateway → Flink | Device fingerprint + geo |
-| `login_events` | Gateway → Flink | Auth attempts |
-| `transaction_events` | Gateway → Flink | Payment attempts |
-| `risk_scores` | Gateway → Dashboard | Scored events |
-| `decisions` | Gateway → Dashboard | allow/verify/block decisions |
+| Rule | Fires when | × |
+|---|---|---|
+| `NEW_BENEF_HIGHVAL` | Payee added under two hours ago, amount over 80% of the usual (or over ₹5,000 with no history) | 1.5 |
+| `AMOUNT_SPIKE` | Amount over three times the usual | 1.4 |
+| `RAPID_FANOUT` | Three or more new payees in a short time | 1.4 |
+| `DRAIN` | At least 90% of the balance goes to a new payee | 1.3 |
+| `COERCION_TIME` | Between midnight and 6 am, after a pause of 30 seconds or more | 1.2 |
 
-## Latency Targets
+**When something is missing**, the gateway asks instead of guessing: without a fraud model it falls
+back to rules, marks the decision `degraded_mode`, and never answers with a silent `allow`.
 
-| Path | p95 Target |
-|------|-----------|
-| Login decision (gateway in → decision out) | < 300 ms |
-| Payment decision | < 500 ms |
+## Design rules
 
-## ML Model Stack
+1. Scoring reads features from Redis, never from PostgreSQL.
+2. Telemetry is untrusted until its one-time signature is checked; the server derives the key, so
+   no long-lived secret ships in a client.
+3. Unknown is not guilty: a new customer can be challenged, not blocked for being new.
+4. Only verified, low-risk behaviour teaches a profile.
+5. Thresholds, weights and multipliers live in the policy, which an admin can change at runtime.
+6. Every decision is stored with its reasons, model version and latency.
+7. A second factor is enforced by the server. The client is only told which one to show.
 
-| Model | Role | Format | Where |
-|-------|------|--------|-------|
-| LSTM Autoencoder | Primary behavioral scorer | ONNX | Gateway (ONNX Runtime) |
-| LSTM Autoencoder | On-device mobile scorer | TFLite | Android (TensorFlow Lite) |
-| Isolation Forest | Shadow scorer / cold-start fallback | joblib | Gateway |
-| XGBoost | Stacked fraud probability | joblib | Gateway |
+## Data
 
-See [docs/android-setup.md](android-setup.md) for the TFLite model copy step.
+**Redis** holds what a decision needs within milliseconds: profile and spending statistics
+(`user:{id}:profile`), velocity windows, known devices, payees and places, behaviour baselines
+(`behavior:{id}:*`), session risk, nonces, challenges, throttles and the active policy.
+
+**PostgreSQL** holds the record: customers, devices, sessions, accounts, transactions, scores,
+decisions, cases, audit log, model registry.
+
+**S3 / MinIO** holds training partitions, model artifacts and feature snapshots.
+
+**Kafka** topics: `behavior_events`, `device_events`, `login_events`, `transaction_events` feed the
+feature engine; `risk_scores` and `decisions` feed the SOC dashboard.
+
+## Consent
+
+Behaviour is stored only with consent. Withdrawing it removes the samples, the profile and the
+Redis keys in the same request; audit rows stay, without behaviour data. `jobs/rtbf.py` repeats the
+purge for anything that was missed.
+
+## Two ways to run the feature engine
+
+`docker-compose.yml` runs `feature_engine.py` on a Flink cluster. `docker-compose.lite.yml` runs
+`local_runner.py`, a plain Kafka consumer. Both call the same functions in `sinks.py`, so features
+come out the same; only throughput and fault tolerance differ.

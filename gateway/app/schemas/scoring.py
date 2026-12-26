@@ -1,4 +1,4 @@
-"""ScoreResult (scoring service, internal) — Architecture §5.3."""
+"""ScoreResult (scoring service, internal)"""
 
 from typing import Literal
 
@@ -34,12 +34,11 @@ class ScoreResult(BaseModel):
     reason_codes: list[ReasonCode] = Field(default_factory=list)
     degraded_mode: bool = False
     latency_ms: int = 0
-    # AE-primary provenance (Implementation.md Phase 14/15) -- unset until Phase 15
-    # wires stack.py to actually route bscore through the autoencoder.
+    # Which model produced the behaviour score.
     behavior_score_source: str | None = None  # "ae" | "if" | "fallback"
     if_shadow_score: float | None = None
     ae_recon_error: float | None = None
-    # Continuous identity verification (Implementation.md Phase 20-22). `trust_score` is
+    # Continuous identity verification. `trust_score` is
     # the identity-gated Trust Score (0..100); `behavior_match_score` is the per-user
     # baseline match (None on cold-start / not-yet-enrolled). `identity_risk` = 100 - trust.
     trust_score: float | None = None

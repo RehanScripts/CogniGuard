@@ -77,7 +77,7 @@ export interface ContextBlock {
 export interface BehaviorPayload {
   channel: Channel;
   source: Source;
-  // Telemetry integrity binding (NFR-5)
+  // Telemetry integrity binding
   nonce: string;
   seq: number;
   ts: string; // client ISO8601 timestamp (skew-checked)
@@ -93,7 +93,7 @@ export interface BehaviorPayload {
   // mobile_edge: pre-computed features only (raw streams stay on device)
   derived_features: Record<string, number> | null;
   // mobile_edge: on-device LSTM Autoencoder output (gateway's
-  // app/schemas/behavior.py ae_recon_error/ae_model_version, Phase 14/17/18).
+  // app/schemas/behavior.py ae_recon_error/ae_model_version).
   ae_recon_error: number | null;
   ae_model_version: string | null;
 

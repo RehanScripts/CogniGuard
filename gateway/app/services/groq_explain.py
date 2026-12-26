@@ -2,11 +2,10 @@
 
 Called from shap_explainer.explain_score() after SHAP values and full scoring context
 are assembled.  Falls back to None gracefully when GROQ_API_KEY is absent or the API
-is unreachable — the plain SHAP bar chart remains as the fallback (CLAUDE.md invariant
-16: deterministic reason codes on the hot path; Groq runs off-path, analyst-only).
+is unreachable — the plain SHAP bar chart remains as the fallback.
 
 Context dict keys (all optional, best-effort from DB joins):
-  entity_type       "login" | "transaction"
+  entity_type       "login" | "transaction" | "session"
   risk_score        float 0-100
   risk_band         "low" | "medium" | "high" | "very_high"
   action            "allow" | "verify" | "block"

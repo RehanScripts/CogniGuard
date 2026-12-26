@@ -1,19 +1,19 @@
-"""Continuous mid-session re-scoring (Architecture §6.4, Implementation.md Phase 9):
+"""Continuous mid-session re-scoring:
 integrity verify -> read features -> stacked score -> if `very_high`, terminate the
 session + denylist its JWT + open a case; else update `session:risk:{id}` and let the
 client carry on. Unlike `auth_flow.login`/`payment_flow.score_payment`, this does not
-go through `decision_engine.decide()` / the risk×action matrix -- §6.4's sequence is a
+go through `decision_engine.decide()` / the risk×action matrix -- this is a
 flat two-branch safety net on `risk_band`, not a stakes-gated action attempt.
 
-`entity_type="transaction"` is used for persistence/Kafka (CLAUDE.md's canonical entity
-types are only `login`/`transaction`; Implementation.md literally says "entity
-`transaction`/continuous" for this path).
+Stored and published with `entity_type="session"`.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import time
+import uuid
 
 from fastapi import BackgroundTasks
 from redis import Redis
@@ -28,7 +28,7 @@ from ..schemas.scoring import ReasonCode
 from ..scoring import embedding_store, shadow, stack
 from ..scoring.registry import Registry
 from ..utils import security
-from . import audit, case_mgmt, event_producer, feature_reader, integrity
+from . import audit, case_mgmt, consent, event_producer, feature_reader, integrity
 from .policy import active_policy
 
 _REPLAY_REASONS = {"NONCE_INVALID", "SEQ_REPLAY"}
@@ -107,6 +107,21 @@ def _reject(status_reason: str) -> BehaviorIngestResponse:
     )
 
 
+def _no_signal(redis: Redis, session_id: str) -> BehaviorIngestResponse:
+    """The customer sat still since the last tick. That is not evidence of anything, so the
+    session keeps the risk it already had instead of being scored on a row of zeros."""
+    raw = redis.get(_k_session_risk(session_id))
+    current = json.loads(raw) if raw else {}
+    return BehaviorIngestResponse(
+        action="allow",
+        reauth=False,
+        risk_score=float(current.get("final_risk_score", 0.0)),
+        risk_band=current.get("risk_band", "low"),
+        reason_codes=[ReasonCode(code="NO_NEW_SIGNAL")],
+        degraded_mode=False,
+    )
+
+
 def ingest(
     db: DbSession,
     redis: Redis,
@@ -117,6 +132,7 @@ def ingest(
     *,
     background_tasks: BackgroundTasks,
 ) -> tuple[int, BehaviorIngestResponse]:
+    started = time.perf_counter()
     ok, reason = integrity.verify(payload, seq_binding=str(session.session_id), redis=redis)
     if not ok:
         status_code = 409 if reason in _REPLAY_REASONS else 400
@@ -135,25 +151,30 @@ def ingest(
         redis=redis,
         device_trust_budgets=policy.get("device_trust"),
     )
+    if not bundle.has_behavior_evidence():
+        return 200, _no_signal(redis, str(session.session_id))
     behavior_features = bundle.behavior
-    event_producer.emit_behavior_event(
-        user_id=str(user.user_id),
-        session_id=str(session.session_id),
-        typing_speed=behavior_features.typing_speed,
-        key_latency_avg=behavior_features.key_latency_avg,
-        typing_rhythm_std=behavior_features.typing_rhythm_std,
-        hold_time_avg=behavior_features.hold_time_avg,
-        swipe_velocity_norm=behavior_features.swipe_velocity_norm,
-        swipe_angle_dev=behavior_features.swipe_angle_dev,
-        touch_pressure_avg=behavior_features.touch_pressure_avg,
-        acceleration_variance=behavior_features.acceleration_variance,
-        mouse_velocity_mean=behavior_features.mouse_velocity_mean,
-    )
-
     result = stack.score(bundle, policy=policy, registry=registry, redis=redis)
 
+    if consent.is_capture_allowed(user):
+        event_producer.emit_behavior_event(
+            user_id=str(user.user_id),
+            session_id=str(session.session_id),
+            typing_speed=behavior_features.typing_speed,
+            key_latency_avg=behavior_features.key_latency_avg,
+            typing_rhythm_std=behavior_features.typing_rhythm_std,
+            hold_time_avg=behavior_features.hold_time_avg,
+            swipe_velocity_norm=behavior_features.swipe_velocity_norm,
+            swipe_angle_dev=behavior_features.swipe_angle_dev,
+            touch_pressure_avg=behavior_features.touch_pressure_avg,
+            acceleration_variance=behavior_features.acceleration_variance,
+            mouse_velocity_mean=behavior_features.mouse_velocity_mean,
+            trusted=result.risk_band == "low",
+        )
+
     very_high = result.risk_band == "very_high"
-    action = "verify" if very_high else "allow"
+    action = "verify" if very_high else "allow"  # what the client does next: sign in again
+    recorded_action = "block" if very_high else "allow"  # what happened to the session
 
     if very_high:
         session.status = "terminated"
@@ -169,8 +190,8 @@ def ingest(
             final_risk_score=result.final_risk_score,
             action=action,
         )
-        # Update per-user risk baseline only on clean low-risk sessions (Phase B4).
-        # Step-up passed sessions are quarantined per invariant 17 -- only `allow`
+        # Update per-user risk baseline only on clean low-risk sessions.
+        # Step-up passed sessions are quarantined -- only `allow`
         # on low band (no step-up triggered) advances the baseline.
         if result.risk_band == "low" and action == "allow":
             _update_risk_baseline(redis, str(user.user_id), result.final_risk_score)
@@ -193,8 +214,8 @@ def ingest(
                 )
 
     decision_response = DecisionResponse(
-        action=action,
-        entity_type="transaction",
+        action=recorded_action,
+        entity_type="session",
         risk_score=result.final_risk_score,
         risk_band=result.risk_band,
         reason_codes=result.reason_codes,
@@ -219,14 +240,17 @@ def ingest(
         device_trust=result.device_score,
     )
 
+    score_id = uuid.uuid4()  # shared by the stored row and the live-feed event
+    result.latency_ms = round((time.perf_counter() - started) * 1000)
     background_tasks.add_task(
         audit.persist_scoring_outcome,
         db,
         result,
         decision_response,
-        entity_type="transaction",
+        entity_type="session",
         entity_id=session.session_id,
         user_id=user.user_id,
+        score_id=score_id,
     )
     background_tasks.add_task(
         shadow.run_and_persist,
@@ -235,13 +259,13 @@ def ingest(
         policy=policy,
         registry=registry,
         redis=redis,
-        entity_type="transaction",
+        entity_type="session",
         entity_id=session.session_id,
         user_id=user.user_id,
     )
     background_tasks.add_task(
         event_producer.emit_risk_score,
-        entity_type="transaction",
+        entity_type="session",
         entity_id=str(session.session_id),
         user_id=str(user.user_id),
         behavior_score=result.behavior_score,
@@ -253,24 +277,25 @@ def ingest(
         trust_score=result.trust_score,
         behavior_match_score=result.behavior_match_score,
         behavior_score_source=result.behavior_score_source,
+        score_id=str(score_id),
     )
     background_tasks.add_task(
         event_producer.emit_decision,
-        entity_type="transaction",
+        entity_type="session",
         entity_id=str(session.session_id),
         user_id=str(user.user_id),
-        action=action,
+        action=recorded_action,
         required_factors=[],
         reason_codes=[rc.model_dump() for rc in result.reason_codes],
     )
-    if result.risk_band in ("high", "very_high") or action == "block":
+    if result.risk_band in ("high", "very_high"):
         background_tasks.add_task(
             case_mgmt.maybe_open_case,
             db,
             user_id=user.user_id,
             transaction_id=None,
             risk_band=result.risk_band,
-            action=action,
+            action=recorded_action,
             reason_codes=[rc.model_dump() for rc in result.reason_codes],
         )
 

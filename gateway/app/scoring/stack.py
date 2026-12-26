@@ -1,7 +1,7 @@
 """Orchestrate IF -> XGBoost (stacked, default) or the weighted-ensemble alternative --
-never both (CLAUDE.md invariant 5). Implementation.md Phase 6 pseudocode, filled in.
+never both.
 
-Behavior_Score itself is AE-primary / IF-shadow / fallback (Implementation.md Phase 15):
+Behavior_Score itself is AE-primary / IF-shadow / fallback:
 the LSTM Autoencoder drives `bscore` whenever a usable sequence/recon-error is available
 and the bundle isn't AE-cold-start; Isolation Forest is *always* computed too (logged as
 `if_shadow_score`, never acted on once AE is live) and is what cold-start and AE failures
@@ -17,7 +17,7 @@ from typing import Any, Mapping
 
 from redis import Redis
 
-from ..schemas.features import FeatureBundle
+from ..schemas.features import BehaviorFeatures, FeatureBundle
 from ..schemas.scoring import Amplifier, ReasonCode, RiskBand, ScoreResult
 from . import (
     amplifiers,
@@ -40,7 +40,7 @@ def _clamp(x: float, lo: float, hi: float) -> float:
 
 @dataclass
 class ScoreProvenance:
-    source: str  # "if" | "ae" | "fallback"
+    source: str  # "ae" | "if" | "rule" | "none" | "fallback"
     degraded: bool
     if_shadow_score: float | None = None
     ae_recon_error: float | None = None
@@ -67,6 +67,34 @@ def _if_shadow(
         return 0.0, False
 
 
+UNKNOWN_BEHAVIOR_SCORE = 0.5
+ROBOTIC_BEHAVIOR_SCORE = 0.98
+_MIN_HUMAN_HOLD_MS = 15.0
+_MIN_HUMAN_RHYTHM_STD_MS = 2.0
+_MAX_HUMAN_KEYS_PER_S = 25.0
+
+
+def is_robotic(b: BehaviorFeatures) -> bool:
+    """Scripted input: keys released almost instantly, or a metronome-perfect rhythm."""
+    if b.typing_speed <= 0 or b.key_latency_avg == 0:
+        return False
+    return (
+        b.hold_time_avg < _MIN_HUMAN_HOLD_MS and b.typing_rhythm_std < _MIN_HUMAN_RHYTHM_STD_MS
+    ) or b.typing_speed > _MAX_HUMAN_KEYS_PER_S
+
+
+def context_risk(bundle: FeatureBundle, bscore: float, weights: Mapping[str, float]) -> float:
+    """0-100 risk from behaviour and device/network context alone (policy-weighted)."""
+    points = (
+        weights.get("behavior", 0) * bscore
+        + weights.get("new_device", 0) * bundle.device.is_new_device
+        + weights.get("geo_change", 0) * bundle.network.geo_change
+        + weights.get("rooted_device", 0) * bundle.device.is_rooted
+        + weights.get("vpn", 0) * bundle.network.vpn
+    )
+    return round(_clamp(float(points), 0.0, 100.0), 1)
+
+
 def _ae_available(bundle: FeatureBundle) -> bool:
     return bundle.ae_recon_error is not None or bundle.behavior_sequence is not None
 
@@ -77,12 +105,7 @@ def _ae_primary(
     """`(ae_score, recon_error)`. Raises on any failure -- the caller treats that as an
     AE failure and falls back to the IF-shadow score. Mobile already carries its own
     device-computed `ae_recon_error` and skips model inference entirely; web assembles
-    `recon_error` from the Redis-backed rolling window via the injected ONNX session.
-
-    Mobile errors (13k-20k) and web errors (~0.01-0.1) live in completely different
-    numeric ranges because Android's soft-keyboard gives hold_time=0 (vs CMU ~100ms),
-    real swipe_velocity vs zero in CMU training data, etc. They must use separate
-    calibration keys so mobile doesn't saturate the web population calibration."""
+    `recon_error` from the Redis-backed rolling window via the injected ONNX session."""
     if bundle.ae_recon_error is not None:
         # Mobile path: on-device TFLite error, use mobile-specific calibration
         calib = calibration.load_mobile_calibration(bundle.user_id, redis=redis)
@@ -99,11 +122,18 @@ def _ae_primary(
 def _behavior_score(
     bundle: FeatureBundle, *, registry: Registry, redis: Redis | None
 ) -> tuple[float, ScoreProvenance]:
-    """AE-primary / IF-shadow / fallback routing (Implementation.md Phase 15). A bundle
-    with no AE input at all (`behavior_sequence` and `ae_recon_error` both unset -- every
-    pre-Phase-15 caller that never wires `session_id`, and every hand-built bundle in
-    the Phase 6 baseline tests) is treated the same as an explicit `ae_cold_start`:
-    there's nothing to run AE on, which is "no signal yet," not a failure."""
+    """AE-primary / IF-shadow / fallback routing. A bundle
+    with no AE input at all (`behavior_sequence` and `ae_recon_error` both unset -- any
+    caller that passes no `session_id`) is treated the same as an explicit `ae_cold_start`:
+    there's nothing to run AE on, which is "no signal yet," not a failure.
+
+    Two cases are settled before any model runs: an event with no behavioural data at all
+    is *unknown* (0.5), never "perfectly normal"; and typing that no human hand can produce
+    is a bot regardless of what a model trained on humans makes of it."""
+    if not bundle.has_behavior_evidence():
+        return UNKNOWN_BEHAVIOR_SCORE, ScoreProvenance(source="none", degraded=False)
+    if is_robotic(bundle.behavior):
+        return ROBOTIC_BEHAVIOR_SCORE, ScoreProvenance(source="rule", degraded=False)
     if_score, if_ok = _if_shadow(bundle, registry=registry, redis=redis)
     if_shadow_score = if_score if if_ok else None
 
@@ -144,7 +174,7 @@ def map_band_adaptive(
     thresholds: Mapping[str, float],
     risk_baseline: dict | None = None,
 ) -> RiskBand:
-    """Adaptive band mapping using per-user risk baseline (Phase B4).
+    """Adaptive band mapping using per-user risk baseline.
 
     When ≥20 clean low-risk sessions have been recorded, derive tighter thresholds
     around the user's historical average ± σ; clamp to 70–130% of global policy
@@ -177,11 +207,11 @@ def map_band_adaptive(
 
 
 def fallback_rule_score(bundle: FeatureBundle, bscore: float) -> float:
-    """IF + decision-layer rules (NFR-4) when XGBoost is unavailable. Deliberately
+    """IF + decision-layer rules when XGBoost is unavailable. Deliberately
     conservative: weights bscore the most, adds small fixed bumps per fired
     decision-layer trigger. Excludes any bump for cold_start itself -- a brand-new user
     with otherwise-clean signals must stay low/verify-band, never very_high purely from
-    being new (CLAUDE.md invariant 9)."""
+    being new."""
     score = 0.35 * bscore
     if bundle.device.is_new_device:
         score += 0.10
@@ -210,7 +240,7 @@ def score(
     feats = bundle.xgb_features(behavior_score=bscore)
 
     if policy.get("scoring_mode", "stacked") == "weighted":
-        # §9.2 weighted-ensemble alternative -- never run alongside stacked.
+        # Weighted-ensemble alternative -- never run alongside stacked.
         device_signal = bundle.device.device_trust / 100.0 if bundle.device.device_trust else 0.0
         try:
             xgb_loaded = registry.get("xgboost_txn")
@@ -238,10 +268,10 @@ def score(
         amps = amplifiers.evaluate(txn_context, policy["amplifiers"])
         txn_final = amplifiers.apply(base, amps)
 
-    # --- Continuous identity verification (Implementation.md Phase 20-22) -------------
+    # --- Continuous identity verification -------------
     # AE stays primary/active: `bscore` (AE-primary, IF-shadow/fallback) is BOTH fed to
     # XGBoost above AND reused here as the genuineness term -- identity is ADDED alongside
-    # the AE, never instead of it (CLAUDE.md invariant 5). All weights come from policy.
+    # the AE, never instead of it. All weights come from policy.
     trust_weights = policy.get("trust_weights", {})
     genuineness = 100.0 * (1.0 - bscore)
     # For enrolled users in AE cold-start the scorer is IF (global population model, not
@@ -258,7 +288,11 @@ def score(
         weights=trust_weights.get("env_penalty", {}),
     )
     behavior_match: float | None = None
-    if bundle.enrolled and bundle.identity_baseline is not None:
+    if (
+        bundle.enrolled
+        and bundle.identity_baseline is not None
+        and identity.is_comparable(bundle.behavior_vector(), bundle.identity_baseline)
+    ):
         behavior_match = identity.behavior_match_score(
             bundle.behavior_vector(), bundle.identity_baseline
         )
@@ -285,7 +319,7 @@ def score(
 
     # The identity gate drives the acted-on score only once the user is ENROLLED; until
     # then behavior is exactly as before (XGBoost/IF + amplifiers), cold-start biased to
-    # `verify` by the decision engine (CLAUDE.md invariant 9). Once enrolled:
+    # `verify` by the decision engine. Once enrolled:
     #
     #   login, 0 failures  → bypass identity gate; use XGBoost/IF score (→ low for genuine
     #                         enrolled user on first-try correct password). Identity gate is
@@ -345,8 +379,13 @@ def score(
                 )
             final_score = max(identity_risk, txn_final)
     else:
-        final_score = txn_final
+        # Not enrolled yet (or nothing comparable was captured): behaviour + context sets
+        # the floor, the fraud model and amplifiers can only raise it.
+        final_score = max(
+            txn_final, context_risk(bundle, bscore, policy.get("context_weights", {}))
+        )
 
+    final_score = round(final_score, 1)
     band = map_band_adaptive(final_score, policy["thresholds"], bundle.risk_baseline)
     reasons = explain.reason_codes(bundle, base_drivers=True) + [a.as_reason() for a in amps]
     if _failure_reason is not None:

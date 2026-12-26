@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Customer banking home screen (Phase 31): welcome card, balance, quick actions,
+<!-- Customer banking home screen: welcome card, balance, quick actions,
      recent transactions; parity with web-app/src/pages/Dashboard.tsx, backed by the
      same real `/api/v1/banking/*` read endpoints (no risk/trust telemetry here).
-     Reskinned (Phase 31 CBI reference): gradient balance card, rounded-tile quick
+     Styled: gradient balance card, rounded-tile quick
      actions, floating quick-transfer action; ids unchanged, same Kotlin wiring. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/cbi_surface">
+    android:background="@color/bank_surface">
 
     <include layout="@layout/partial_header" />
 
@@ -32,7 +32,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="8dp"
-                    android:textColor="@color/cbi_text_muted"
+                    android:textColor="@color/bank_text_muted"
                     android:textSize="13sp" />
 
                 <!-- Welcome + balance card (gradient, reference parity) -->
@@ -71,7 +71,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:textColor="@color/cbi_primary_light"
+                            android:textColor="@color/bank_primary_light"
                             android:textSize="13sp" />
                     </LinearLayout>
                 </FrameLayout>
@@ -84,7 +84,7 @@
                     android:letterSpacing="0.05"
                     android:text="QUICK ACTIONS"
                     android:textAllCaps="true"
-                    android:textColor="@color/cbi_text_muted"
+                    android:textColor="@color/bank_text_muted"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -122,7 +122,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="Recent transactions"
-                                android:textColor="@color/cbi_text"
+                                android:textColor="@color/bank_text"
                                 android:textSize="16sp"
                                 android:textStyle="bold" />
 
@@ -131,7 +131,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="View all"
-                                android:textColor="@color/cbi_primary"
+                                android:textColor="@color/bank_primary"
                                 android:textSize="13sp"
                                 android:clickable="true"
                                 android:focusable="true" />
@@ -164,7 +164,7 @@
             android:layout_margin="20dp"
             android:contentDescription="Quick transfer"
             android:src="@drawable/ic_send"
-            app:backgroundTint="@color/cbi_primary"
+            app:backgroundTint="@color/bank_primary"
             app:tint="@color/white" />
 
     </androidx.coordinatorlayout.widget.CoordinatorLayout>

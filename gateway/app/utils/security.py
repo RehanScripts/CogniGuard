@@ -1,6 +1,6 @@
-"""Argon2id password hashing + JWT session tokens + denylist (Implementation.md Phase 8).
+"""Argon2id password hashing + JWT session tokens + denylist.
 
-`jwt:denylist:{jwt_id}` is the documented Redis key (Architecture §4.1) for terminated/
+`jwt:denylist:{jwt_id}` is the documented Redis key for terminated/
 hijacked session revocation -- `deps.get_current_user` only needs to check this, not
 re-read the session row from Postgres on every authenticated request.
 """
@@ -59,7 +59,7 @@ def decode_jwt(token: str) -> dict:
 def issue_admin_jwt(analyst_id: str, role: str) -> tuple[str, str]:
     """Separate token track from `issue_jwt` (customer sessions) -- `kind: admin`
     distinguishes admin/analyst tokens so a customer JWT can never satisfy
-    `deps.require_role` and vice versa (Phase 30, CLAUDE.md §8 role-scoped JWT)."""
+    `deps.require_role` and vice versa."""
     jwt_id = str(uuid.uuid4())
     now = dt.datetime.now(dt.timezone.utc)
     payload = {
@@ -75,7 +75,10 @@ def issue_admin_jwt(analyst_id: str, role: str) -> tuple[str, str]:
 
 
 def revoke(jwt_id: str) -> None:
-    redis_client.set(_denylist_key(jwt_id), "1", ex=settings.jwt_ttl_minutes * 60)
+    """Denylist a token for at least as long as it could still be valid (admin tokens
+    outlive customer ones)."""
+    ttl_minutes = max(settings.jwt_ttl_minutes, settings.admin_jwt_ttl_minutes)
+    redis_client.set(_denylist_key(jwt_id), "1", ex=ttl_minutes * 60)
 
 
 def is_revoked(jwt_id: str) -> bool:

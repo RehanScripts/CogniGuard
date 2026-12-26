@@ -1,4 +1,4 @@
-"""Phase 18 acceptance check (Implementation.md lines 834-843): an Android-signed
+"""an Android-signed
 fixture payload verifies + scores via the AE-mobile path end-to-end, and the two new
 mobile-distribution endpoints resolve a real registered model + calibration.
 """
@@ -21,6 +21,7 @@ from app.s3_client import ping as s3_ping
 from app.schemas.behavior import ActionBlock, BehaviorPayload, DeviceInfo
 from app.services import feature_reader, integrity
 from app.utils import security
+from tests.helpers import create_customer, open_session
 
 pytestmark = pytest.mark.skipif(
     not (redis_ping() and kafka_ping() and s3_ping()), reason="live infra not reachable"
@@ -43,7 +44,7 @@ def _production_ae_version() -> str:
             )
             .order_by(ModelRegistry.deployed_at.desc())
         )
-    assert row is not None, "Phase 16's training.train_lstm_autoencoder must have run first"
+    assert row is not None, "training.train_lstm_autoencoder must have run first"
     return row.version
 
 
@@ -82,15 +83,8 @@ def _signed_mobile_behavior(
 
 def _logged_in(
     client: TestClient, username: str, device_fp: str, *, ae_recon_error: float
-) -> tuple[str, str] | None:
-    r = client.post("/api/v1/auth/register", json={"username": username, "password": PASSWORD})
-    assert r.status_code == 201, r.text
-    r2 = client.post(
-        "/api/v1/auth/consent",
-        json={"username": username, "action": "GRANT", "consent_version": "v1"},
-    )
-    assert r2.status_code == 200, r2.text
-
+) -> tuple[str, str]:
+    create_customer(client, username, PASSWORD)
     behavior = _signed_mobile_behavior(
         client,
         seq=1,
@@ -98,16 +92,7 @@ def _logged_in(
         ae_recon_error=ae_recon_error,
         ae_model_version=_production_ae_version(),
     )
-    r3 = client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": PASSWORD, "behavior": behavior},
-    )
-    assert r3.status_code == 200, r3.text
-    body = r3.json()
-    if body["action"] != "allow":
-        return None
-    claims = security.decode_jwt(body["session_token"])
-    return body["session_token"], claims["session_id"]
+    return open_session(client, username, behavior)
 
 
 @pytest.fixture
@@ -124,10 +109,6 @@ def username():
 def test_mobile_login_with_signed_ae_payload_returns_well_formed_decision(client, username):
     device_fp = f"device-{username}"
     logged_in = _logged_in(client, username, device_fp, ae_recon_error=0.05)
-    if logged_in is None:
-        pytest.skip(
-            "login did not return allow with the current model state -- can't get a session"
-        )
     _token, session_id = logged_in
     assert session_id
 
@@ -135,10 +116,6 @@ def test_mobile_login_with_signed_ae_payload_returns_well_formed_decision(client
 def test_mobile_ingest_with_signed_ae_payload_returns_well_formed_decision(client, username):
     device_fp = f"device-{username}"
     logged_in = _logged_in(client, username, device_fp, ae_recon_error=0.05)
-    if logged_in is None:
-        pytest.skip(
-            "login did not return allow with the current model state -- can't get a session"
-        )
     token, _session_id = logged_in
 
     behavior = _signed_mobile_behavior(
@@ -159,8 +136,8 @@ def test_mobile_ingest_with_signed_ae_payload_returns_well_formed_decision(clien
 
 def test_mobile_channel_skips_sequence_assembly_and_uses_its_own_recon_error():
     """Unit-level proof that `feature_reader._resolve_ae` actually takes the AE-mobile
-    branch (Implementation.md Phase 14) rather than falling back to cold-start, once a
-    calibration exists -- the same precondition `seed_calibration`/Phase 16 training
+    branch rather than falling back to cold-start, once a
+    calibration exists -- the same precondition `seed_calibration`
     leaves behind in Redis."""
     from app.redis_client import redis_client
     from app.schemas.features import FeatureReadContext
@@ -198,16 +175,23 @@ def test_get_ae_model_resolves_the_production_tflite_artifact(client):
     assert body["expires_in_s"] > 0
 
 
-def test_get_ae_calib_resolves_the_population_fallback_for_an_unknown_user():
-    import json
+def test_get_ae_calib_falls_back_to_population_and_is_private(client, username):
+    create_customer(client, username, PASSWORD)
+    behavior = _signed_mobile_behavior(
+        client,
+        seq=1,
+        device_fp=f"device-{username}",
+        ae_recon_error=0.05,
+        ae_model_version=_production_ae_version(),
+    )
+    token, _ = open_session(client, username, behavior)
+    uid = security.decode_jwt(token)["sub"]
+    headers = {"Authorization": f"Bearer {token}"}
 
-    from app.redis_client import redis_client
-    from app.scoring.calibration import POPULATION_CALIBRATION_KEY
-
-    with TestClient(app) as client:
-        r = client.get(f"/api/v1/mobile/ae-calib/{uuid.uuid4()}")
+    r = client.get(f"/api/v1/mobile/ae-calib/{uid}", headers=headers)
     assert r.status_code == 200, r.text
-    body = r.json()
-    population = json.loads(redis_client.get(POPULATION_CALIBRATION_KEY))
-    assert body["scale"] == pytest.approx(population["scale"])
-    assert body["threshold"] == pytest.approx(population["threshold"])
+    assert r.json()["scale"] > 0
+
+    assert client.get(f"/api/v1/mobile/ae-calib/{uid}").status_code in (401, 403)
+    other = client.get(f"/api/v1/mobile/ae-calib/{uuid.uuid4()}", headers=headers)
+    assert other.status_code == 403

@@ -1,4 +1,4 @@
-"""DecisionResponse (gateway → client) — Architecture §5.4."""
+"""DecisionResponse (gateway → client)"""
 
 from typing import Literal
 
@@ -8,7 +8,7 @@ from .enrollment import EnrollmentProgress
 from .scoring import Amplifier, ReasonCode, RiskBand
 
 Action = Literal["allow", "verify", "block"]
-EntityType = Literal["login", "transaction"]
+EntityType = Literal["login", "transaction", "session"]
 ChallengeType = Literal["OTP", "MPIN", "FINGERPRINT", "PASSKEY", "VOICE_READBACK"]
 Assurance = Literal["light", "strong"]
 ActionSensitivity = Literal["low", "medium", "high"]
@@ -25,7 +25,7 @@ class StepUp(BaseModel):
 
 
 class TxnControls(BaseModel):
-    """Transaction-fraud layer (§10.3)."""
+    """Transaction-fraud layer."""
 
     cooling_until: str | None = None
     manual_amount: bool = False
@@ -55,7 +55,7 @@ class DecisionResponse(BaseModel):
     integrity: Literal["OK", "INTEGRITY_REJECT"] = "OK"
     degraded_mode: bool = False
     model_version: str = ""
-    # Continuous identity verification (Phase 20-22). `trust_score`/`behavior_match_score`
+    # Continuous identity verification. `trust_score`/`behavior_match_score`
     # surface the identity-gated Trust Score; `enrollment` drives the calibration banner.
     trust_score: float | None = None
     behavior_match_score: float | None = None
@@ -65,7 +65,7 @@ class DecisionResponse(BaseModel):
 
 
 class BehaviorIngestResponse(BaseModel):
-    """POST /behavior/ingest (Architecture §6.4, Implementation.md Phase 9) -- the
+    """POST /behavior/ingest -- the
     lightweight continuous-re-scoring response (`{action, reauth}` is the contract the
     client actually needs to act on; the rest is for the dashboard/debugging)."""
 
@@ -76,7 +76,7 @@ class BehaviorIngestResponse(BaseModel):
     reason_codes: list[ReasonCode] = Field(default_factory=list)
     degraded_mode: bool = False
     model_version: str = ""
-    # Continuous identity verification (Phase 20-22), surfaced here in Phase 27 so the
+    # Continuous identity verification, surfaced here so the
     # dashboard's continuous-monitoring view has the same trust fields the login/payment
     # paths already return -- no new calculation, just passing through `ScoreResult`.
     trust_score: float | None = None

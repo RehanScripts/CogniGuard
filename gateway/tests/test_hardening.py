@@ -1,4 +1,4 @@
-"""Phase 8 acceptance check: Track A IP/device brute-force escalation, never the account."""
+"""Track A IP/device brute-force escalation, never the account."""
 
 from __future__ import annotations
 

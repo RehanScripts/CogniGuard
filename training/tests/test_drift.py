@@ -1,9 +1,7 @@
-"""Phase 12 acceptance check (Implementation.md lines 641-668 subset): PSI/KS score-drift
+"""PSI/KS score-drift
 math behaves correctly on known distributions, outcome-drift precision is computed from
 resolved cases, and `run()` flags a breach on persisted `risk_scores` rows without ever
-auto-promoting past `staging` (CLAUDE.md invariant 18 -- a breach only ever registers a
-new staging challenger, so `trigger_retrain=False` here just keeps the test from kicking
-off a real training job, not from skipping anything safety-relevant).
+auto-promoting past `staging`.
 """
 
 from __future__ import annotations

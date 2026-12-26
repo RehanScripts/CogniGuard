@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 
 /** Base for authenticated screens -- the client half of `behavior_flow.ingest`'s
- * continuous mid-session re-scoring (Architecture §6.4, Implementation.md Phase 9).
+ * continuous mid-session re-scoring.
  * Captures every swipe on the screen via [dispatchTouchEvent] (children never see a
  * consumed event, an activity-level listener would) plus accelerometer motion, and
  * POSTs a signed `/behavior/ingest` payload every [INGEST_INTERVAL_MS] while
@@ -40,7 +40,7 @@ abstract class MonitoredSessionActivity : AppCompatActivity() {
     /** `context.page` value for this screen's ingest payloads. */
     protected abstract val monitoredPage: String
 
-    private val monitorClient by lazy { CogniGuardClient(BuildConfig.API_BASE, BuildConfig.SIGNING_SECRET) }
+    private val monitorClient by lazy { CogniGuardClient(BuildConfig.API_BASE) }
     private val monitorTouch = TouchCapture()
     private lateinit var monitorMotion: MotionCapture
     private val monitorAeLazy = lazy { AeSequenceScorer(this) }

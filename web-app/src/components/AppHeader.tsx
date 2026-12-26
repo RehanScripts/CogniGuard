@@ -1,18 +1,19 @@
 import { History, LayoutDashboard, LogOut, Send, Shield, User } from "lucide-react";
 import { NavLink, useNavigate } from "react-router-dom";
 
-import logo from "../assets/logo.jpeg";
-import { clearSessionToken } from "../api";
+import { displayName, logout } from "../api";
+import BrandMark, { BANK_NAME } from "./BrandMark";
 
 interface AppHeaderProps {
   username?: string;
 }
 
-export default function AppHeader({ username }: AppHeaderProps) {
+export default function AppHeader({ username: given }: AppHeaderProps) {
+  const username = given ?? displayName();
   const navigate = useNavigate();
 
   function handleLogout() {
-    clearSessionToken();
+    void logout();
     navigate("/login");
   }
 
@@ -32,11 +33,9 @@ export default function AppHeader({ username }: AppHeaderProps) {
           className="flex shrink-0 items-center gap-2"
           onClick={() => navigate("/dashboard", { state: { username } })}
         >
-          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-primary p-1">
-            <img src={logo} alt="Central Bank of India" className="h-full w-full object-contain" />
-          </span>
+          <BrandMark />
           <div className="flex flex-col text-left leading-tight">
-            <span className="font-headline text-sm font-bold text-primary md:text-base">Central Bank of India</span>
+            <span className="font-headline text-sm font-bold text-primary md:text-base">{BANK_NAME}</span>
             <span className="hidden text-[10px] tracking-widest text-on-surface-variant md:block">INTERNET BANKING</span>
           </div>
         </button>

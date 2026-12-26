@@ -1,6 +1,6 @@
 import type { EnrollmentProgress } from "../api";
 
-// "Security Profile Calibration N/10" banner (gateway Phase 21). Progress accrues over
+// "Security Profile Calibration N/10" banner. Progress accrues over
 // the user's first ~N genuine logins; on the cycle that reaches `required` the per-user
 // identity baseline is auto-generated (never seeded).
 export default function CalibrationBanner({

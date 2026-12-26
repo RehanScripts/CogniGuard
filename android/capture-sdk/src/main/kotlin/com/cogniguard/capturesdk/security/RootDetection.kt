@@ -6,9 +6,9 @@ import android.os.Build
 import java.io.File
 
 /**
- * Best-effort heuristic root/emulator detection (Implementation.md Phase 18) -- feeds
+ * Best-effort heuristic root/emulator detection -- feeds
  * `DeviceInfo.is_rooted`/`is_emulator`, which the decision engine already folds into
- * device trust (Phase 6/7). Heuristic, not a hard security boundary: a sufficiently
+ * device trust. Heuristic, not a hard security boundary: a sufficiently
  * determined attacker can hide root from any userspace check -- the same caveat
  * `behavior-sdk/src/fingerprint.ts::detectRooted`'s web stub already documents; this
  * is that stub's real implementation, now that a native shell actually exists.

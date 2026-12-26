@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Real device biometric step-up for the `verify` action (Phase 24). -->
+    <!-- Real device biometric step-up for the `verify` action. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Legacy alias required on API < 28 for fingerprint. -->
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />

@@ -1,10 +1,11 @@
-"""CMU `DSL-StrongPasswordData.csv` adapter (Implementation.md Phase 5).
+"""CMU `DSL-StrongPasswordData.csv` adapter.
 
 51 subjects x 400 repetitions typing the fixed password ".tie5Roanl" + Return (11
 keystrokes). Columns are `H.<key>` (hold/dwell time), `DD.<a>.<b>` (down-down digraph
-latency), `UD.<a>.<b>` (up-down / flight latency) — all in seconds. Reduces each row to
-the 4 typing-relevant dimensions of the shared `BehaviorFeatures` vector (Architecture
-§5.2) so it can be pooled with HMOG's touch/motion dimensions for the global IF prior.
+latency), `UD.<a>.<b>` (up-down / flight latency) — all in seconds in the source file,
+converted to milliseconds here because that is what every live client sends. Reduces each row to
+the 4 typing-relevant dimensions of the shared `BehaviorFeatures` vector so it can be pooled with
+HMOG's touch/motion dimensions for the global IF prior.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import pandas as pd
 from training.datasets._windowing import windows_for_series
 
 ID_COLUMNS = ["subject", "sessionIndex", "rep"]
+MS_PER_S = 1000.0
 
 # Full BehaviorFeatures shape (Architecture Sec5.2) -- same 9 names/order as
 # `training.train_isolation_forest.BEHAVIOR_COLUMNS`; duplicated here rather than
@@ -50,9 +52,9 @@ def behavior_frame(df: pd.DataFrame) -> pd.DataFrame:
     total_time_s = df[dd_cols].sum(axis=1) + df["H.Return"]
     out = df[ID_COLUMNS].copy()
     out["typing_speed"] = n_keys / total_time_s.replace(0, pd.NA)
-    out["key_latency_avg"] = df[ud_cols].mean(axis=1)
-    out["typing_rhythm_std"] = df[ud_cols].std(axis=1, ddof=0)
-    out["hold_time_avg"] = df[h_cols].mean(axis=1)
+    out["key_latency_avg"] = df[ud_cols].mean(axis=1) * MS_PER_S
+    out["typing_rhythm_std"] = df[ud_cols].std(axis=1, ddof=0) * MS_PER_S
+    out["hold_time_avg"] = df[h_cols].mean(axis=1) * MS_PER_S
     return out.fillna({"typing_speed": 0.0})
 
 
@@ -60,12 +62,12 @@ def sequence_frames(
     behavior: pd.DataFrame, *, seq_len: int = 16, stride: int = 4, min_seq: int = 4
 ) -> tuple[np.ndarray, np.ndarray]:
     """Ordered per-subject `(seq_len, 9)` windows in the full BehaviorFeatures shape
-    (Implementation.md Phase 16) -- `behavior` is `behavior_frame()`'s output. CMU's 4
-    typing dims are populated in temporal order (sorted `sessionIndex`, `rep`);
-    touch/motion/mouse dims are zero, mirroring `train_isolation_forest.py`'s
-    per-channel pooling so a CMU-only window is dimension-for-dimension consistent
-    with a live web-channel window. Returns `(windows, masks)`: `windows` is
-    `(N, seq_len, 9)` float32, `masks` is `(N, seq_len)` bool.
+    -- `behavior` is `behavior_frame()`'s output. CMU's 4
+       typing dims are populated in temporal order (sorted `sessionIndex`, `rep`);
+       touch/motion/mouse dims are zero, mirroring `train_isolation_forest.py`'s
+       per-channel pooling so a CMU-only window is dimension-for-dimension consistent
+       with a live web-channel window. Returns `(windows, masks)`: `windows` is
+       `(N, seq_len, 9)` float32, `masks` is `(N, seq_len)` bool.
     """
     all_windows: list[np.ndarray] = []
     all_masks: list[np.ndarray] = []

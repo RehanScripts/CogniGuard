@@ -1,7 +1,7 @@
 """Model registry (read-side) -- resolves the `production` model_registry row, downloads
-the S3 artifact to MODEL_DIR, caches the loaded object + version (Implementation.md
-Phase 6). Postgres is touched here ONLY for this startup/reload metadata resolution --
-not a per-request feature read, so this does not violate CLAUDE.md's Redis-only
+the S3 artifact to MODEL_DIR, caches the loaded object + version. Postgres is touched here ONLY
+for this startup/reload metadata resolution --
+not a per-request feature read, so this does not violate the Redis-only
 hot-path invariant (that invariant is about scoring-feature lookups, not model-artifact
 resolution). `training/registry.py` is the write-side counterpart (offline training).
 """
@@ -21,14 +21,15 @@ from ..db import SessionLocal
 from ..models.governance import ModelRegistry
 from ..s3_client import get_s3
 
-# model_name -> (artifact filename, loader). Phase 13 (Implementation.md) adds the
-# onnxruntime path for `lstm_autoencoder`; `isolation_forest`/`xgboost_txn` keep their
+# model_name -> (artifact filename, loader). `lstm_autoencoder` loads through
+# onnxruntime; `isolation_forest`/`xgboost_txn` keep their
 # existing joblib path unchanged. Anything not listed falls back to the joblib default
 # (the pre-Phase-13 behavior for every model_name there was).
 _ARTIFACT_SPECS: dict[str, tuple[str, object]] = {
     "isolation_forest": ("model.joblib", joblib.load),
     "xgboost_txn": ("model.joblib", joblib.load),
     "lstm_autoencoder": ("model.onnx", ort.InferenceSession),
+    "lstm_encoder": ("encoder.onnx", ort.InferenceSession),
 }
 _DEFAULT_SPEC = ("model.joblib", joblib.load)
 
@@ -72,8 +73,8 @@ class Registry:
 
     def get_challenger(self, model_name: str) -> LoadedModel | None:
         """Resolve the `stage="staging"` row for `model_name`, if one exists -- used by
-        `app.scoring.shadow` to run a challenger alongside the champion (Implementation.md
-        Phase 12). Returns `None` rather than raising when no challenger is registered,
+        `app.scoring.shadow` to run a challenger alongside the champion. Returns `None` rather
+        than raising when no challenger is registered,
         the common case: shadow.py must be a safe no-op then, not an error path. Not
         cached -- challengers are registered rarely and shadow-scored at most once per
         request, so a process-wide cache isn't worth the staleness risk here."""
